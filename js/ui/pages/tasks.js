@@ -262,7 +262,7 @@
   /* ---------- 科研成就 ---------- */
   function achvCard(){
     var s = QZD.state || {};
-    var anyDone = (s.memorials || []).some(function(m){ return m.status === 'banjie'; });
+    var memDone = (s.memorials || []).filter(function(m){ return m && m.status === 'banjie'; }).length;
     var days = {};
     ((s.plan && s.plan.progress) || []).forEach(function(p){
       if(p && p.at) days[QZD.stateIO.todayStr(new Date(p.at))] = 1;
@@ -270,18 +270,31 @@
     var dcount = Object.keys(days).length;
     var rd = (QZD.reading && QZD.reading.stats) ? QZD.reading.stats().done : 0;
     var sess = (s.study && s.study.sessionCount) || 0;
+    var pct = function(cur, max){ return max > 0 ? Math.max(0, Math.min(100, Math.round(cur / max * 100))) : 0; };
     var list = [
-      { name: '首折办结', lit: anyDone },
-      { name: '7 天有进展', lit: dcount >= 7 },
-      { name: '精读 10 篇', lit: rd >= 10 },
-      { name: '专注 10 次', lit: sess >= 10 }
+      { name:'首折办结', cur:Math.min(memDone,1), max:1, unit:'折', tip:'办结第一道奏折' },
+      { name:'七日有进展', cur:Math.min(dcount,7), max:7, unit:'天', tip:'7 天留下专注进展' },
+      { name:'精读十篇', cur:Math.min(rd,10), max:10, unit:'篇', tip:'精读满 10 篇文献' },
+      { name:'专注十次', cur:Math.min(sess,10), max:10, unit:'次', tip:'累计完成 10 场专注' }
     ];
+    list.forEach(function(x){ x.lit = x.cur >= x.max; });
     var lit = list.filter(function(x){ return x.lit; }).length;
-    return '<section class="card tint-gold">' +
+    var esc = UI.fmt.escape;
+    return '<section class="card tint-gold achv-card">' +
       '<div class="card-head"><span class="card-title">科 研 成 就</span>' +
-      '<span class="card-note">' + lit + ' / ' + list.length + '</span></div>' +
-      '<div class="achv-row">' + list.map(function(x){
-        return '<span class="achv' + (x.lit ? ' lit' : '') + '">' + x.name + '</span>';
+      '<span class="card-note">已点亮 ' + lit + ' / ' + list.length +
+        ' · ' + pct(lit, list.length) + '%</span></div>' +
+      '<div class="achv-strip">' + list.map(function(x){
+        var w = pct(x.cur, x.max);
+        return '<div class="achv-mark' + (x.lit ? ' lit' : '') + '" title="' +
+          esc(x.name + ' · ' + x.tip + '（' + x.cur + '/' + x.max + x.unit + '）') + '">' +
+          '<div class="achv-mark-top">' +
+            '<span class="achv-mark-seal">' + (x.lit ? '成' : '未') + '</span>' +
+            '<span class="achv-mark-name">' + esc(x.name) + '</span>' +
+            '<span class="achv-mark-num">' + x.cur + '/' + x.max + '</span>' +
+          '</div>' +
+          '<div class="achv-track"><i style="width:' + w + '%"></i></div>' +
+        '</div>';
       }).join('') + '</div>' +
     '</section>';
   }

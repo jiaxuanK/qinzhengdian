@@ -33,6 +33,13 @@
   function ensureWeek(){
     var p = P(), wk = weekKey();
     if(p.weekKey !== wk){
+      /* 三事弧：旧周若有未竟，先把它写成故事，再换本周簿子 */
+      var undone = (p.goals || []).filter(function(g){
+        return g && !g.done && g.text;
+      }).map(function(g){ return String(g.text).slice(0, 40); });
+      if(undone.length && QZD.emperorStory && QZD.emperorStory.noteGoal){
+        QZD.emperorStory.noteGoal('rollover', { week:p.weekKey, undone:undone });
+      }
       p.weekKey = wk;
       if(p.nextGoals.length){
         p.goals = p.nextGoals.map(function(t, i){
@@ -94,6 +101,13 @@
     for(var i = 0; i < p.goals.length; i++){
       if(p.goals[i].id !== id) continue;
       p.goals[i].done = !p.goals[i].done;
+      if(p.goals[i].done && QZD.emperorStory && QZD.emperorStory.noteGoal){
+        var doneCount = p.goals.filter(function(g){ return g && g.done; }).length;
+        QZD.emperorStory.noteGoal('done', {
+          week:p.weekKey, goal:p.goals[i].text,
+          doneCount:doneCount, total:p.goals.length
+        });
+      }
       IO.save();
       return { ok: true, goal: p.goals[i] };
     }
@@ -160,9 +174,17 @@
       QZD.story.noteShared('wrapup', { consortId: rec.companionId, degree: degree,
                                        block: block, next: next, title: rec.title });
     }
-    if(QZD.emperorStory) QZD.emperorStory.onEvent('wrapup', {
-      minutes: rec.minutes, degree: degree, memorialId: rec.memorialId
-    });
+    if(QZD.emperorStory){
+      QZD.emperorStory.onEvent('wrapup', {
+        minutes: rec.minutes, degree: degree, memorialId: rec.memorialId
+      });
+      /* 卡点弧：只有真写下卡住/受阻才推，顺畅的一概不打扰 */
+      var stuck = /卡|阻|难|停/.test(degree) || (!/顺/.test(degree) && !!block);
+      if(stuck) QZD.emperorStory.onEvent('stuck', {
+        degree: degree, block: block || '这里空着',
+        next: next || '明日再落第一笔', minutes: rec.minutes
+      });
+    }
     IO.save();
     return { ok:true, wrapup:rec };
   }

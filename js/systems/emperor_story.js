@@ -10,6 +10,8 @@
   var CFG = QZD.config.EMPEROR_STORY || {};
   var LINES = CFG.LINES || [];
   var GROWTH = QZD.config.GROWTH_STORY || {};
+  var GOAL = QZD.config.GOAL_STORY || {};
+  var EDICT = QZD.config.EDICT_STORY || {};
 
   function S(){
     var st = QZD.state;
@@ -26,6 +28,13 @@
     if(!e.growth.byGeneration || typeof e.growth.byGeneration !== 'object' ||
        Array.isArray(e.growth.byGeneration)) e.growth.byGeneration = {};
     if(!Array.isArray(e.growth.history)) e.growth.history = [];
+    /* 本周三事弧：按周记章节，换周不清历史 */
+    if(!e.goalStory || typeof e.goalStory !== 'object' || Array.isArray(e.goalStory)){
+      e.goalStory = { version:1, byWeek:{}, history:[] };
+    }
+    if(!e.goalStory.byWeek || typeof e.goalStory.byWeek !== 'object' ||
+       Array.isArray(e.goalStory.byWeek)) e.goalStory.byWeek = {};
+    if(!Array.isArray(e.goalStory.history)) e.goalStory.history = [];
     return e;
   }
   function today(){ return QZD.stateIO.todayStr(); }
@@ -44,7 +53,7 @@
   function freshGrowth(){
     return { focusSessions:0, focusMin:0, jointSessions:0, jointMin:0,
              memorials:0, rests:0, restMin:0, wrapups:0,
-             crises:0, restores:0, rankUps:0,
+             crises:0, restores:0, rankUps:0, stuck:0, abandoned:0,
              firstAction:'', style:'', startedAt:Date.now() };
   }
   function generationRecord(){
@@ -71,10 +80,12 @@
     else if(type === 'stability'){ r.crises++; }
     else if(type === 'restore'){ r.restores++; }
     else if(type === 'rank'){ r.rankUps++; }
+    else if(type === 'stuck'){ r.stuck++; }
+    else if(type === 'abandoned'){ r.abandoned++; }
     return r;
   }
   function fmt(tpl, vars){
-    return String(tpl || '').replace(/\{(\w+)\}/g, function(m, k){
+    return String(tpl || '').replace(/\{([^}]+)\}/g, function(m, k){
       return vars[k] == null ? '' : String(vars[k]);
     });
   }
@@ -223,6 +234,7 @@
     return out;
   }
   function buildCtx(type, extra){
+    extra = extra || {};
     var st = QZD.state, dyn = st.dynasty || {};
     return extend({
       event: type, at: Date.now(), date: today(),
@@ -234,6 +246,7 @@
       memorials: memCountThisGen(),
       stability: (typeof dyn.stability === 'number' ? dyn.stability : 80),
       dynastyLevel: dyn.level || 'calm',
+      edictId: extra.edictId || (regime().lastEdict || ''),
       emperor: st.emperor || {}
     }, extra);
   }
@@ -251,6 +264,7 @@
     if(when.stabilityMin != null && c.stability < when.stabilityMin) return false;
     if(when.stabilityMax != null && c.stability > when.stabilityMax) return false;
     if(when.dynastyLevel && !inList(when.dynastyLevel, c.dynastyLevel)) return false;
+    if(when.edictId && when.edictId !== c.edictId) return false;
     if(when.attrMin){
       var k;
       for(k in when.attrMin){
@@ -296,6 +310,71 @@
     return bits.join(' · ');
   }
 
+  /* ---------- 本周三事弧：第一愿 / 三事成 / 未竟之事 ----------
+     只用 plan 已有的周目标状态，按周记账；换周时未竟章写的是旧周，不是新周。 */
+  function goalWeek(extra){
+    if(extra && extra.week) return extra.week;
+    if(QZD.plan && QZD.plan.weekKey) return QZD.plan.weekKey();
+    return today();
+  }
+  function goalRecord(wk){
+    var e = S(), rec = e.goalStory.byWeek[wk];
+    if(!rec || typeof rec !== 'object' || Array.isArray(rec)){
+      rec = { version:1, chapters:{}, at:Date.now() };
+      e.goalStory.byWeek[wk] = rec;
+    }
+    if(!rec.chapters || typeof rec.chapters !== 'object' || Array.isArray(rec.chapters)){
+      rec.chapters = {};
+    }
+    var keys = Object.keys(e.goalStory.byWeek);
+    while(keys.length > 16) delete e.goalStory.byWeek[keys.shift()];
+    return rec;
+  }
+  function noteGoal(type, extra){
+    if(GOAL.ENABLED === false) return { ok:false, reason:'三事弧已关闭' };
+    extra = extra || {};
+    var wk = goalWeek(extra), e = S(), rec = goalRecord(wk);
+    var chapters = GOAL.CHAPTERS || [], ch = null, idx = -1, vars = {};
+    if(type === 'done'){
+      if(!rec.chapters.first && (Number(extra.doneCount) || 0) >= 1){
+        ch = chapters[0]; idx = 0; rec.chapters.first = true;
+        vars.goal = String(extra.goal || '第一件事').slice(0, 60);
+      }else if(!rec.chapters.all && (Number(extra.total) || 0) >= 3 &&
+               (Number(extra.doneCount) || 0) >= (Number(extra.total) || 0)){
+        ch = chapters[1]; idx = 1; rec.chapters.all = true;
+      }
+    }else if(type === 'rollover'){
+      var undone = Array.isArray(extra.undone) ? extra.undone : [];
+      if(!rec.chapters.undone && undone.length){
+        ch = chapters[2]; idx = 2; rec.chapters.undone = true;
+        vars.undone = undone.map(function(x){ return String(x).slice(0, 40); }).join('、');
+      }
+    }
+    if(!ch) return { ok:false, reason:'本周三事暂无新章', event:type, week:wk };
+    var reward = applyReward(ch.reward), at = Date.now();
+    var res = {
+      ok:true, kind:'emperor', event:'goal', lineId:ch.id, lineName:ch.name,
+      title:'御极纪 · 三事 · ' + ch.name,
+      text:fmt(ch.text, vars), reason:fmt(ch.reason, vars),
+      reward:reward, generation:generation(), dayIndex:dayIndex(),
+      rank:regime().rank || 1, stability:(QZD.state.dynasty &&
+        typeof QZD.state.dynasty.stability === 'number') ? QZD.state.dynasty.stability : 80,
+      stage:idx + 1, total:chapters.length, at:at, queued:false, week:wk
+    };
+    e.goalStory.history.push({ at:at, week:wk, lineId:ch.id, name:ch.name, reason:res.reason });
+    while(e.goalStory.history.length > 40) e.goalStory.history.shift();
+    QZD.stateIO.pushLog('story', '三事 · ' + ch.name + ' —— ' + res.text +
+      (reward.log ? '　' + reward.log : ''));
+    QZD.stateIO.save();
+    if(QZD.story && QZD.story.queuePresent){
+      QZD.story.queuePresent(res);
+      res.queued = true;
+    }else if(QZD.ui && QZD.ui.toast){
+      QZD.ui.toast(res.title + ' · ' + res.text.slice(0, 20) + '…');
+    }
+    return res;
+  }
+
   /* 事件强推：只取第一条本代未演、且条件齐全的线；不进妃子随机池 */
   function onEvent(type, extra){
     extra = extra || {};
@@ -309,7 +388,7 @@
     var st = S(), c = buildCtx(type, extra), line = null, i;
     for(i = 0; i < LINES.length; i++){
       var L = LINES[i];
-      if(L.event !== type) continue;
+      if(L.event !== type && !(Array.isArray(L.events) && L.events.indexOf(type) >= 0)) continue;
       if(st.seen[L.id] === c.generation) continue;
       if(!match(L.when, c)) continue;
       line = L; break;                 /* 配置顺序 = 优先级，特殊在前、通用在后 */
@@ -322,11 +401,21 @@
     }
     st.seen[line.id] = c.generation;
     var reward = applyReward(line.reward);
+    /* 卡点章的正文要回指真实「卡点 / 下一步」，不能只写一句套话 */
+    var vars = {
+      '卡点': String(extra.block || '卡住').slice(0, 60),
+      '下一步': String(extra.next || '明日再落第一笔').slice(0, 60),
+      '标题': String(extra.title || ''),
+      '分钟': Math.round(extra.minutes || 0),
+      '完成度': String(extra.degree || '')
+    };
+    var bodyText = fmt(line.text, vars);
+    var bodyReason = fmt(line.reason || '', vars);
     var res = {
       ok: true, kind: 'emperor', event: type,
       lineId: line.id, lineName: line.name,
       title: '御极纪 · ' + line.name,
-      text: line.text, reason: line.reason || '',
+      text: bodyText, reason: bodyReason,
       attrNote: attrNote(line), reward: reward,
       generation: c.generation, dayIndex: c.dayIndex,
       rank: c.rank, focusMin: c.focusMin, focusWeekMin: c.focusWeekMin,
@@ -388,7 +477,9 @@
              history: st.history.slice(-20),
              growth: { chapter: st.growth.chapter || 0, style: st.growth.style || '',
                        record: generationRecord(),
-                       history: st.growth.history.slice(-20) } };
+                       history: st.growth.history.slice(-20) },
+             goalStory: { byWeek: st.goalStory.byWeek,
+                          history: st.goalStory.history.slice(-20) } };
   }
 
   QZD.emperorStory = {
@@ -397,6 +488,7 @@
     buildCtx: buildCtx, match: match,
     /* 治国格：行为入账 / 章节推演 / 只读账本，给新机制与测试用 */
     noteGrowth: bumpGrowth, onGrowth: maybeGrowth,
-    growthState: generationRecord, growthStyles: function(){ return GROWTH.STYLES || []; }
+    growthState: generationRecord, growthStyles: function(){ return GROWTH.STYLES || []; },
+    noteGoal: noteGoal, goalStory: function(){ return S().goalStory; }
   };
 })();

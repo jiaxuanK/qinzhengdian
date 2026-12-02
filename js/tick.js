@@ -96,6 +96,12 @@
         if(QZD.life) QZD.life.onFocusEnd(ev.companionId, ev.minutes);
         if(QZD.dynasty) QZD.dynasty.onFocusEnd(ev.minutes);
         if(QZD.story) QZD.story.onFocusEnd();
+        /* 卡点弧：中止也是真实经历，记入治国格并讲一次「明日怎么重来」 */
+        if(!ev.isJoint && QZD.emperorStory) QZD.emperorStory.onEvent('abandoned', {
+          minutes: ev.minutes, title: ev.title || '', auto: !!ev.auto,
+          block: ev.auto ? '暂停超时，这一场没能坐到底' : '这一场中途放下了',
+          next: '下一回把开场再缩短一点'
+        });
         QZD.ui.toast('专注中止 · 按五成结算' + (ev.auto ? '（暂停超时）' : ''));
         if(QZD.study) QZD.study.bumpSession();
       }else if(ev.type === 'progress'){

@@ -207,6 +207,9 @@
     g.pendingEdict = '';
     if(edict.gain && QZD.resources && QZD.resources.add) QZD.resources.add(edict.gain);
     try { QZD.stateIO.pushLog('regime', '遗诏「' + edict.name + '」载入新代 · ' + edict.text); } catch(e){}
+    /* 遗诏传承弧：上一代那句话，在新元第一日怎么落地 */
+    if(QZD.emperorStory && QZD.emperorStory.onEvent)
+      QZD.emperorStory.onEvent('edict', { edictId: edict.id, name: edict.name });
 
     /* 3. 周期性外患：满勤用户安定恒满也照样留下"迎回"目标。
        叙事写成和亲/质子（非战败），不扣资源、不降安定。保底留 1 妃。 */

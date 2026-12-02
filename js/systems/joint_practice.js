@@ -109,6 +109,11 @@
       consortId: consortId, hobby: h.name, minutes: myMin,
       skill: herSkill, level: after, levelUp: levelUp
     });
+    /* 同练成艺：她的才艺升级回执，写「一起练成的那一门」 */
+    if(levelUp && Q.story && Q.story.noteSkill) Q.story.noteSkill({
+      consortId: consortId, hobby: h.name, skill: herSkill,
+      level: after, levelUp: true
+    });
     if(Q.stateIO && Q.stateIO.pushLog) Q.stateIO.pushLog('practice',
       '一同练「' + h.name + '」· ' + c.name + ' 同练' + herSkill + ' +' + herGain +
       ' 点 · 专注 ' + myMin + ' 分' + (work ? ' · ' + work : ''));

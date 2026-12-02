@@ -45,6 +45,13 @@
     if(!g.shared.byConsort || typeof g.shared.byConsort !== 'object' ||
        Array.isArray(g.shared.byConsort)) g.shared.byConsort = {};
     if(!Array.isArray(g.shared.history)) g.shared.history = [];
+    /* 同练成艺：她的才艺终章按人认领，只写先升到门槛的那一门 */
+    if(!g.skill || typeof g.skill !== 'object' || Array.isArray(g.skill)){
+      g.skill = { version:1, byConsort:{}, history:[] };
+    }
+    if(!g.skill.byConsort || typeof g.skill.byConsort !== 'object' ||
+       Array.isArray(g.skill.byConsort)) g.skill.byConsort = {};
+    if(!Array.isArray(g.skill.history)) g.skill.history = [];
     return g;
   }
   function intimacy(c){
@@ -103,7 +110,7 @@
      共同专注 / 一起练 / 同休 / 三问 / 主动相处都只进这份账本，不直接发资源；
      她的才艺成长仍由 jointPractice 自己负责，这里只负责把「一起做过」写回故事。 */
   function fmtTpl(tpl, vars){
-    return String(tpl || '').replace(/\{(\w+)\}/g, function(m, k){
+    return String(tpl || '').replace(/\{([^}]+)\}/g, function(m, k){
       return vars[k] == null ? '' : String(vars[k]);
     });
   }
@@ -233,6 +240,61 @@
     var res = maybeAdvanceShared(c);
     QZD.stateIO.save();
     return { ok:true, type:type, consortId:c.id, score:sharedScore(r),
+             chapter:(res && res.ok) ? res.stage : null };
+  }
+
+  /* ---------- 同练成艺：她的才艺终章 ----------
+     由 jointPractice 的升级回执推进；首触锁定那一门才艺，三章只写她。 */
+  function skillStats(id){
+    var sk = S().skill, r = sk.byConsort[id];
+    if(!r || typeof r !== 'object' || Array.isArray(r)){
+      r = { skill:'', hobby:'', firstLevel:0, lastLevel:0, lastAt:0 };
+      sk.byConsort[id] = r;
+    }
+    return r;
+  }
+  function noteSkill(opts){
+    var G = QZD.config.SKILL_STORY || {};
+    opts = opts || {};
+    if(G.ENABLED === false) return { ok:false, reason:'同练成艺已关闭' };
+    if(!opts.levelUp) return { ok:false, reason:'这一回没有升级' };
+    var c = (QZD.harem && QZD.harem.consortById)
+      ? QZD.harem.consortById(opts.consortId) : null;
+    if(!c || !c.id) return { ok:false, reason:'共艺无主角' };
+    var skill = String(opts.skill || '').trim();
+    if(!skill) return { ok:false, reason:'没有才艺名' };
+    var line = lineById('skill_mastery');
+    if(!line) return { ok:false, reason:'共艺线未配置' };
+    var st = S(), rec = st.lines['skill_mastery'], r = skillStats(c.id);
+    if(rec && rec.ownerId !== c.id) return { ok:false, reason:'共艺已属于他人' };
+    if(!r.skill){
+      r.skill = skill;
+      r.hobby = String(opts.hobby || skill).slice(0, 40);
+      r.firstLevel = Number(opts.level) || 0;
+    }
+    if(skill !== r.skill) return { ok:false, reason:'共艺只写先认领的那一门', skill:r.skill };
+    var stage = rec ? (rec.stage || 0) : 0;
+    var ch = (G.LEVELS || [])[stage] ? line.nodes[stage] : null;
+    if(!ch) return { ok:false, reason:'共艺已三章俱全' };
+    var level = Number(opts.level) || 0;
+    var gate = (G.LEVELS || [2,4,6])[stage] || Infinity;
+    if(level < gate) return { ok:false, reason:'才艺还没到那一境', level:level, need:gate };
+    r.lastLevel = level;
+    r.lastAt = Date.now();
+    var vars = { '才艺':r.skill, '项目':r.hobby, '境界':level, name:c.name || '她' };
+    var override = { reason:fmtTpl(ch.reason, vars), text:fmtTpl(ch.text, vars) };
+    if(ch.reward) override.reward = ch.reward;
+    var res = onEvent('skill_mastery', c, {
+      shared:true, quiet:sharedQuiet(), override:override, skillLevel:level
+    });
+    if(res && res.ok){
+      st.skill.history.push({ at:Date.now(), consortId:c.id, consortName:c.name,
+        lineId:ch.id, stage:stage + 1, skill:r.skill, level:level,
+        reason:override.reason });
+      while(st.skill.history.length > 40) st.skill.history.shift();
+      QZD.stateIO.save();
+    }
+    return { ok:true, consortId:c.id, skill:r.skill, level:level,
              chapter:(res && res.ok) ? res.stage : null };
   }
   function dayGap(a, b){
@@ -427,7 +489,7 @@
     var cs = list(), out = [];
     LINES.forEach(function(line){
       /* 事件线 / 共忆线只走强推，不参与每日随机 */
-      if(line.kind === 'event' || line.kind === 'shared') return;
+      if(line.kind === 'event' || line.kind === 'shared' || line.kind === 'skill') return;
       var rec = st.lines[line.id];
       var node, pool, claimed;
       if(rec){
@@ -1198,14 +1260,14 @@
   function onEvent(type, c, opts){
     if(!c || !c.id) return { ok: false, reason: '事件无主角' };
     opts = opts || {};
-    /* 共忆只能由相处账本推进，避免手动 onEvent 跳过积累 */
-    if(type === 'co_memory' && !opts.shared)
-      return { ok: false, reason: '共忆由相处自然写就' };
+    /* 共忆 / 共艺只能由真实账本推进，避免手动 onEvent 跳过积累 */
+    if((type === 'co_memory' || type === 'skill_mastery') && !opts.shared)
+      return { ok: false, reason: '这一段由相处自然写就' };
     var st = S();
     var line = null, i;
     for(i = 0; i < LINES.length; i++){
       var L = LINES[i];
-      if((L.kind === 'event' || L.kind === 'shared') &&
+      if((L.kind === 'event' || L.kind === 'shared' || L.kind === 'skill') &&
          (L.event === type || L.id === type)){ line = L; break; }
     }
     if(!line) return { ok: false, reason: '无此事件剧情：' + type };
@@ -1248,7 +1310,7 @@
     st.retroDone = true;
     var cs = list(), used = {}, count = 0;
     var sides = LINES.filter(function(l){
-      return l.kind !== 'main' && l.kind !== 'event' && l.kind !== 'shared';
+      return l.kind !== 'main' && l.kind !== 'event' && l.kind !== 'shared' && l.kind !== 'skill';
     });
     cs.forEach(function(c){
       if(count >= (CFG.RETRO_MAX || 2)) return;
@@ -1391,6 +1453,7 @@
     /* 共忆：由陪伴行为入账，满足门槛才推章 */
     noteShared: noteShared, sharedStats: sharedStats, sharedScore: sharedScore,
     maybeAdvanceShared: maybeAdvanceShared,
+    noteSkill: noteSkill, skillStats: skillStats,
     retro: retro, of: of, show: show, state: S,
     /* S2 呈现层 */
     fragment: fragment, present: present, presentMode: presentMode,
