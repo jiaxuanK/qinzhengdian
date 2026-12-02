@@ -12,6 +12,27 @@
     if(!el) return;
     if(!QZD.userpics || !QZD.userpics.count){ el.textContent = '不支持'; return; }
     QZD.userpics.count().then(function(n){ el.textContent = n + ' 张（本机）'; });
+    updateUpicNotes();
+  }
+  /* 异步填充分组备注名（每个用户的图包各自命名，随备份导出） */
+  function updateUpicNotes(){
+    var el = document.getElementById('upic-notes');
+    if(!el) return;
+    if(!QZD.userpics || !QZD.userpics.groupNotes){ el.innerHTML = ''; return; }
+    QZD.userpics.groupNotes().then(function(notes){
+      var groups = Object.keys(notes || {}).sort();
+      if(!groups.length){
+        el.innerHTML = '<p class="card-note" style="margin:10px 0 0">导入图包后，可给每个分组起自己的备注名。</p>';
+        return;
+      }
+      el.innerHTML = '<p class="card-note" style="margin:10px 0 4px">分组备注 · 会随备份导出</p>' +
+        groups.map(function(g){
+          var esc = UI.fmt.escape;
+          return '<div class="setting-row"><span class="k">' + esc(g) + '</span>' +
+            '<span class="v"><input data-note-group="' + esc(g) + '" maxlength="20" ' +
+            'placeholder="自定义名称" value="' + esc(notes[g] || '') + '"></span></div>';
+        }).join('');
+    }).catch(function(){});
   }
   function setUserpicsEnabled(on){
     QZD.state.settings = QZD.state.settings || {};
@@ -63,6 +84,7 @@
   UI.register('settings', function(){
     /* 本页 DOM 落地后异步补填图包计数（IDB 异步） */
     setTimeout(updateUpicCount, 0);
+    setTimeout(updateUpicNotes, 0);
     var s = QZD.state || {};
     var meta = s.meta || {};
     var set = s.settings || {};
@@ -215,6 +237,7 @@
         '<p style="margin:0 0 12px;font-size:12px;color:var(--ink2)">游戏本体不含妃子图。点「导入图包」选你自己的图片文件夹，' +
         '按文件夹自动分组（一个文件夹=一位妃子，多图=多姿态）。图存在这台设备，不会上传。</p>' +
         kvRow('本机图包', '<span id="upic-count">读取中…</span>') +
+        '<div id="upic-notes"></div>' +
         '<div class="btn-row" style="flex-wrap:wrap;gap:6px">' +
           '<button class="btn primary" data-act="import-pics">导入图包</button>' +
           '<button class="btn" data-act="apply-pics">应用本机图包</button>' +
@@ -512,6 +535,19 @@
   });
 
   document.addEventListener('change', function(e){
+    var noteEl = e.target.closest && e.target.closest('[data-note-group]');
+    if(noteEl){
+      if(!QZD.userpics || !QZD.userpics.setNote) return;
+      QZD.userpics.setNote(noteEl.getAttribute('data-note-group'), noteEl.value)
+        .then(function(r){
+          if(!r.ok){ UI.toast(r.error || '备注保存失败'); return; }
+          QZD.userpics.ensureApplied ? QZD.userpics.ensureApplied().then(function(){
+            UI.onStateChanged(); UI.renderPage();
+          }) : (UI.onStateChanged(), UI.renderPage());
+          UI.toast('分组备注已保存');
+        });
+      return;
+    }
     if(e.target.id !== 'import-file') return;
     var file = e.target.files && e.target.files[0];
     if(!file) return;

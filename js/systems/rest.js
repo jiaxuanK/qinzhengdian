@@ -246,6 +246,12 @@
       if(!rs.byCompanion || typeof rs.byCompanion !== 'object') rs.byCompanion = {};
       rs.byCompanion[compId] = (rs.byCompanion[compId] || 0) + 1;
       try { QZD.stateIO.pushLog('rest', '同休 · 陪着歇了一回。'); } catch(e){}
+      /* 共忆：同休是陪伴，不是奖励；只把她这一回记进共享账本 */
+      if(QZD.story && QZD.story.noteShared) QZD.story.noteShared('rest', {
+        consortId: compId, minutes: Number(minutes) || 0, method: method
+      });
+      /* 治国格：懂得歇也属于治国的一格 */
+      if(QZD.emperorStory) QZD.emperorStory.onEvent('rest', { minutes: minutes, companionId: compId });
     }
     QZD.stateIO.save();
     return { ok:true, count:rs.count, minutes:rs.minutes,

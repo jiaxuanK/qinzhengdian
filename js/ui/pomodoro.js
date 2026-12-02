@@ -991,7 +991,11 @@
           (isJoint
             ? 'placeholder="如：把窗外的雨写进了日记"'
             : 'placeholder="如：CPW 电极宽度扫到 40μm，50Ω 出现在 1.8mm 附近"') +
-          '></textarea></div>',
+          '></textarea></div>' +
+        '<p class="card-note" style="margin:10px 0 4px">收工三问 · 可只填一项，也可全跳过</p>' +
+        '<div class="field"><input id="pomo-degree" maxlength="12" placeholder="完成度：顺畅 / 一般 / 卡住"></div>' +
+        '<div class="field"><input id="pomo-block" maxlength="120" placeholder="卡点：这次卡在哪？"></div>' +
+        '<div class="field"><input id="pomo-next" maxlength="120" placeholder="下一步：下次先做什么？"></div>',
       ok: true,
       okText: '保存',
       cancelText: '跳过',
@@ -1010,6 +1014,16 @@
             QZD.jointPractice.addWork(res.jointResult.hobbyId, text);
           UI.toast(res.jointResult ? '成果已收入作品集' : '进展已记录');
         }
+        /* 收工三问：只沉淀经验，不触发任何资源/安定度奖励。 */
+        function wrapVal(id){
+          var w = document.getElementById(id);
+          return w ? String(w.value || '').trim() : '';
+        }
+        if(QZD.plan && QZD.plan.addWrapup) QZD.plan.addWrapup({
+          degree: wrapVal('pomo-degree'), block: wrapVal('pomo-block'), next: wrapVal('pomo-next'),
+          minutes: res.minutes, memorialId: res.memorialId || null, title: res.title || '',
+          companionId: res.companionId || null
+        });
         UI.onStateChanged();
         if(after) after();
       },

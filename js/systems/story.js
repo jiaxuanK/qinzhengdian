@@ -38,6 +38,13 @@
        旧档无此字段 → 补空对象；不预填 recentFragments，让老玩家也能把库轮一遍。 */
     if(!g.seen || typeof g.seen !== 'object' || Array.isArray(g.seen)) g.seen = {};
     if(!g.lastSummon || typeof g.lastSummon !== 'object') g.lastSummon = null;
+    /* 共忆：陪伴账本按妃子分开记，首触认领后三章只写她 */
+    if(!g.shared || typeof g.shared !== 'object' || Array.isArray(g.shared)){
+      g.shared = { version:1, byConsort:{}, lastConsortId:'', history:[] };
+    }
+    if(!g.shared.byConsort || typeof g.shared.byConsort !== 'object' ||
+       Array.isArray(g.shared.byConsort)) g.shared.byConsort = {};
+    if(!Array.isArray(g.shared.history)) g.shared.history = [];
     return g;
   }
   function intimacy(c){
@@ -90,6 +97,143 @@
   function today(){ return QZD.stateIO.todayStr(); }
   function list(){
     return (QZD.harem && QZD.harem.list) ? QZD.harem.list().filter(Boolean) : [];
+  }
+
+  /* ---------- 共忆：妃子陪伴成长三章 ----------
+     共同专注 / 一起练 / 同休 / 三问 / 主动相处都只进这份账本，不直接发资源；
+     她的才艺成长仍由 jointPractice 自己负责，这里只负责把「一起做过」写回故事。 */
+  function fmtTpl(tpl, vars){
+    return String(tpl || '').replace(/\{(\w+)\}/g, function(m, k){
+      return vars[k] == null ? '' : String(vars[k]);
+    });
+  }
+  function dateOfAt(at){
+    var d = new Date(at || Date.now());
+    function p(n){ return n < 10 ? '0' + n : String(n); }
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+  }
+  function sharedQuiet(){
+    return !!(QZD.state.settings && QZD.state.settings.focusQuiet &&
+              QZD.pomodoro && QZD.pomodoro.isActive && QZD.pomodoro.isActive());
+  }
+  function sharedStats(id){
+    var sh = S().shared, r = sh.byConsort[id];
+    if(!r || typeof r !== 'object' || Array.isArray(r)){
+      r = { focusMin:0, focusCount:0, jointMin:0, jointCount:0,
+            practice:0, rest:0, wrapup:0, summon:0,
+            firstType:'', hobby:'', skill:'', level:0, levelUp:false, lastAt:0 };
+      sh.byConsort[id] = r;
+    }
+    return r;
+  }
+  function sharedScore(r){
+    var C = QZD.config.CO_MEMORY || {}, W = C.SCORE || {};
+    return Math.round((r.focusMin || 0) / (W.FOCUS_MIN_PER || 15) +
+      (r.jointMin || 0) / (W.JOINT_MIN_PER || 15) +
+      (r.practice || 0) * (W.PRACTICE || 2) +
+      (r.rest || 0) * (W.REST || 2) +
+      (r.wrapup || 0) * (W.WRAPUP || 2) +
+      (r.summon || 0) * (W.SUMMON || 1));
+  }
+  function sharedFirstLine(r){
+    if(r.firstType === 'joint'){
+      return '你把「' + (r.hobby || '那一件') + '」摊开，让她也拿起了同一支笔';
+    }
+    if(r.firstType === 'focus') return '你让她在案侧坐下，把一段没批完的折子分给她看';
+    if(r.firstType === 'rest') return '你隔着呼吸听见她也在慢慢吐气，两人把一口气歇到了底';
+    if(r.firstType === 'wrapup') return '你把三问写到最后一行，她替你按住被风掀起的纸角';
+    if(r.firstType === 'summon') return '她应声进来，先把你手边凉透的茶换成了温的';
+    return '你让她在案侧坐下，把一段没批完的折子分给她看';
+  }
+  function sharedSkillLine(r){
+    if(!r.skill) return '';
+    return '她的「' + r.skill + '」已到 ' + (r.level || 1) + ' 境' +
+      (r.levelUp ? '，这一回刚升了一级。' : '。');
+  }
+  function sharedVars(c, r){
+    return {
+      name: c.name || '她',
+      firstLine: sharedFirstLine(r),
+      focusMin: Math.round((r.focusMin || 0) + (r.jointMin || 0)),
+      practice: r.practice || 0, rest: r.rest || 0, wrapup: r.wrapup || 0,
+      joint: r.jointCount || 0, score: sharedScore(r),
+      skillLine: sharedSkillLine(r)
+    };
+  }
+  function maybeAdvanceShared(c){
+    var G = QZD.config.CO_MEMORY || {};
+    if(G.ENABLED === false) return { ok:false, reason:'共忆已关闭' };
+    var line = lineById('co_memory');
+    if(!line) return { ok:false, reason:'共忆线未配置' };
+    var st = S(), sh = st.shared, rec = st.lines['co_memory'];
+    if(rec && rec.ownerId !== c.id) return { ok:false, reason:'共忆已属于他人' };
+    var stage = rec ? (rec.stage || 0) : 0;
+    var ch = (G.CHAPTERS || [])[stage];
+    if(!ch) return { ok:false, reason:'共忆已三章俱全' };
+    var r = sharedStats(c.id), score = sharedScore(r);
+    if(score < (ch.minScore || 0)) return { ok:false, reason:'同坐的日子还不够', score:score };
+    if((c.favor || 0) < (ch.minFavor || 0)) return { ok:false, reason:'她还没把你放进心里', score:score };
+    if(ch.minGapDays && rec && rec.lastAt &&
+       dayGap(dateOfAt(rec.lastAt), dateOfAt(Date.now())) < ch.minGapDays){
+      return { ok:false, reason:'这一章要隔一日再写', score:score };
+    }
+    /* 首触认领：谁的同坐账最厚，就归谁；不让偶然路过的妃子抢走 */
+    if(!rec){
+      var best = c, bestScore = score;
+      list().forEach(function(x){
+        var sx = sharedStats(x.id), sc = sharedScore(sx);
+        if(sc > bestScore && (x.favor || 0) >= (ch.minFavor || 0)){
+          best = x; bestScore = sc;
+        }
+      });
+      if(best.id !== c.id) return maybeAdvanceShared(best);
+    }
+    var vars = sharedVars(c, r), override = {
+      reason: fmtTpl(ch.reason, vars), text: fmtTpl(ch.text, vars)
+    };
+    if(ch.reward) override.reward = ch.reward;
+    var res = onEvent('co_memory', c, {
+      quiet: sharedQuiet(), shared:true, override:override,
+      coStage: stage + 1, coScore: score
+    });
+    if(res && res.ok){
+      sh.history.push({ at:Date.now(), consortId:c.id, consortName:c.name,
+        lineId:ch.id, stage:stage + 1, score:score, reason:override.reason });
+      while(sh.history.length > 40) sh.history.shift();
+      QZD.stateIO.save();
+    }
+    return res;
+  }
+  function noteShared(type, opts){
+    var G = QZD.config.CO_MEMORY || {};
+    opts = opts || {};
+    if(G.ENABLED === false) return { ok:false, reason:'共忆已关闭' };
+    var c = (QZD.harem && QZD.harem.consortById)
+      ? QZD.harem.consortById(opts.consortId) : null;
+    if(!c || !c.id) return { ok:false, reason:'共忆无主角' };
+    var st = S(), sh = st.shared, r = sharedStats(c.id), min = Math.max(0, Number(opts.minutes) || 0);
+    if(!r.firstType) r.firstType = type;
+    if(type === 'focus'){ r.focusMin += min; r.focusCount++; }
+    else if(type === 'joint'){
+      r.jointMin += min; r.jointCount++;
+      if(opts.hobby) r.hobby = opts.hobby;
+    }
+    else if(type === 'practice'){
+      r.practice++;
+      if(opts.hobby) r.hobby = opts.hobby;
+      if(opts.skill) r.skill = opts.skill;
+      if(typeof opts.level === 'number') r.level = opts.level;
+      r.levelUp = !!opts.levelUp;
+    }
+    else if(type === 'rest'){ r.rest++; }
+    else if(type === 'wrapup'){ r.wrapup++; }
+    else if(type === 'summon'){ r.summon++; }
+    r.lastAt = Date.now();
+    sh.lastConsortId = c.id;
+    var res = maybeAdvanceShared(c);
+    QZD.stateIO.save();
+    return { ok:true, type:type, consortId:c.id, score:sharedScore(r),
+             chapter:(res && res.ok) ? res.stage : null };
   }
   function dayGap(a, b){
     if(!a || !b) return 0;
@@ -282,8 +426,8 @@
   function candidates(ctx, st){
     var cs = list(), out = [];
     LINES.forEach(function(line){
-      /* 事件线只走 onEvent 强推，不参与每日随机 */
-      if(line.kind === 'event') return;
+      /* 事件线 / 共忆线只走强推，不参与每日随机 */
+      if(line.kind === 'event' || line.kind === 'shared') return;
       var rec = st.lines[line.id];
       var node, pool, claimed;
       if(rec){
@@ -1040,6 +1184,8 @@
   function onSummon(c, modeId, sceneTag){
     var st = S();
     st.lastSummon = { consortId: c.id, modeId: modeId, scene: sceneTag, at: Date.now() };
+    /* 主动相处也是陪伴：奉茶/共读/夜话都算一笔，但不替代一起练的才艺成长 */
+    if(modeId !== 'sleep') noteShared('summon', { consortId: c.id, modeId: modeId });
     QZD.stateIO.save();
     var ctx = buildCtx('summon', {
       focusDone: false, summonMode: modeId, summonConsortId: c.id
@@ -1052,10 +1198,15 @@
   function onEvent(type, c, opts){
     if(!c || !c.id) return { ok: false, reason: '事件无主角' };
     opts = opts || {};
+    /* 共忆只能由相处账本推进，避免手动 onEvent 跳过积累 */
+    if(type === 'co_memory' && !opts.shared)
+      return { ok: false, reason: '共忆由相处自然写就' };
     var st = S();
     var line = null, i;
     for(i = 0; i < LINES.length; i++){
-      if(LINES[i].kind === 'event' && LINES[i].event === type){ line = LINES[i]; break; }
+      var L = LINES[i];
+      if((L.kind === 'event' || L.kind === 'shared') &&
+         (L.event === type || L.id === type)){ line = L; break; }
     }
     if(!line) return { ok: false, reason: '无此事件剧情：' + type };
     var rec = st.lines[line.id];
@@ -1067,6 +1218,14 @@
     }else{
       node = line.nodes[0];
       if(!node || !node.claim) return { ok: false, reason: '事件线首章缺 claim' };
+    }
+    /* 共忆的正文按真实账本现写，这里只替换呈现字段，条件仍看原节点 */
+    if(opts.override){
+      var merged = {}, k;
+      for(k in node) if(Object.prototype.hasOwnProperty.call(node, k)) merged[k] = node[k];
+      for(k in opts.override)
+        if(Object.prototype.hasOwnProperty.call(opts.override, k)) merged[k] = opts.override[k];
+      node = merged;
     }
     var ctx = buildCtx('event:' + type, {
       event: type, quiet: false, summonConsortId: c.id
@@ -1088,7 +1247,9 @@
     if(st.retroDone){ return { ok: false, reason: '已追认' }; }
     st.retroDone = true;
     var cs = list(), used = {}, count = 0;
-    var sides = LINES.filter(function(l){ return l.kind !== 'main' && l.kind !== 'event'; });
+    var sides = LINES.filter(function(l){
+      return l.kind !== 'main' && l.kind !== 'event' && l.kind !== 'shared';
+    });
     cs.forEach(function(c){
       if(count >= (CFG.RETRO_MAX || 2)) return;
       var pick = null, i;
@@ -1160,10 +1321,19 @@
                  stage: rec.stage || 0, total: ln.nodes.length,
                  retro: !!rec.retro, lastAt: rec.lastAt || 0 });
     });
+    var coRec = st.lines['co_memory'];
+    var coOwned = !!(coRec && coRec.ownerId === c.id);
+    var sh = st.shared;
     return { lines: out, memory: Array.isArray(c.memory) ? c.memory : [],
              milestones: c.milestones || 0, reunions: c.reunions || 0,
              address: c.address || '', phrase: c.phrase || '',
-             pose: c.storyPose || '', intimacy: intimacy(c) };
+             pose: c.storyPose || '', intimacy: intimacy(c),
+             coMemory: {
+               owned: coOwned, stage: coOwned ? (coRec.stage || 0) : 0,
+               total: ((QZD.config.CO_MEMORY || {}).CHAPTERS || []).length || 3,
+               score: sharedScore(sharedStats(c.id)),
+               history: sh.history.filter(function(h){ return h.consortId === c.id; })
+             } };
   }
 
   /* 她的故事：只读展示，不做选择（S2 再做对话框） */
@@ -1176,6 +1346,10 @@
       (d.address ? '专属称呼「' + esc(d.address) + '」 · ' : '') +
       '共同记忆 ' + d.memory.length + ' 则 · 里程碑 ' + d.milestones +
       ' · 重逢 ' + d.reunions + ' 回</p>' +
+      '<p style="margin:0 0 8px;opacity:.72">共忆 ' +
+      (d.coMemory.owned ? '第 ' + d.coMemory.stage + ' / ' + d.coMemory.total + ' 章'
+                        : '尚未认领') +
+      ' · 陪伴分 ' + d.coMemory.score + '</p>' +
       (d.phrase ? '<p style="margin:0 0 8px;font-size:12px;opacity:.7">只她会说：「' +
         esc(d.phrase) + '」</p>' : '') +
       (d.pose ? '<p style="margin:0 0 8px;font-size:12px;opacity:.7">专属姿态 · ' +
@@ -1184,7 +1358,8 @@
       ? d.lines.map(function(x){
           return '<div style="padding:6px 0;border-bottom:1px solid rgba(128,128,128,.18)">' +
             '<b>' + esc(x.name) + '</b> <small style="opacity:.6">' +
-            (x.kind === 'main' ? '主线' : '支线') + ' · 第 ' + x.stage + ' / ' + x.total + ' 章' +
+            (x.kind === 'main' ? '主线' : (x.kind === 'shared' ? '共忆' : '支线')) +
+            ' · 第 ' + x.stage + ' / ' + x.total + ' 章' +
             (x.retro ? ' · 旧事追认' : '') + '</small>' +
             '<div style="opacity:.65;font-size:12px;margin-top:2px">' + esc(x.intro || '') + '</div></div>';
         }).join('')
@@ -1213,6 +1388,9 @@
   QZD.story = {
     roll: roll, onLaunch: onLaunch, onFocusEnd: onFocusEnd, onSummon: onSummon,
     onEvent: onEvent,
+    /* 共忆：由陪伴行为入账，满足门槛才推章 */
+    noteShared: noteShared, sharedStats: sharedStats, sharedScore: sharedScore,
+    maybeAdvanceShared: maybeAdvanceShared,
     retro: retro, of: of, show: show, state: S,
     /* S2 呈现层 */
     fragment: fragment, present: present, presentMode: presentMode,

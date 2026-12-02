@@ -39,6 +39,44 @@
     return list;
   }
 
+  /* 12-02：国势因果账本。和流水日志不同，这是逐日结构化的「为什么扣/加」，
+     放在起居注顶部，只有最近 7 日，避免刷屏。 */
+  function ledgerPanel(){
+    if(!QZD.dynasty || !QZD.dynasty.history) return '';
+    var h = QZD.dynasty.history(7);
+    if(!h.length) return '';
+    return '<section class="card" style="margin-bottom:12px">' +
+      '<div class="card-head"><span class="card-title">国势因果 · 近 7 日</span>' +
+      '<span class="card-note">专注时长 → 档位 → 安定</span></div>' +
+      '<ul class="log-list">' + h.map(function(r){
+        return '<li class="log-item"><span class="log-time">' + UI.fmt.escape(String(r.date || '').slice(5)) +
+          '</span><span class="log-text">' + UI.fmt.escape(r.text) + '</span></li>';
+      }).join('') + '</ul>' +
+    '</section>';
+  }
+
+  /* 12-02 治国格四章：把本代真实成长留在起居注顶部，不只是弹一次就过 */
+  function growthPanel(){
+    if(!QZD.emperorStory || !QZD.emperorStory.status) return '';
+    var g = QZD.emperorStory.status().growth || {};
+    var chapters = (QZD.config.GROWTH_STORY || {}).CHAPTERS || [];
+    if(!chapters.length) return '';
+    var done = (g.history || []).filter(function(h){ return h.lineId; });
+    var last = done.length ? done[done.length - 1] : null;
+    var style = g.style || (last && last.style) || '未成格';
+    return '<section class="card" style="margin-bottom:12px">' +
+      '<div class="card-head"><span class="card-title">治国格 · 本代四章</span>' +
+      '<span class="card-note">' + UI.fmt.escape(style) + ' · 已成 ' +
+      (g.chapter || 0) + ' / ' + chapters.length + '</span></div>' +
+      '<ul class="log-list">' + chapters.map(function(ch, i){
+        var reached = (g.chapter || 0) > i;
+        return '<li class="log-item"><span class="log-time">第 ' + ch.day + ' 日</span>' +
+          '<span class="log-text"><b>' + UI.fmt.escape(ch.name) + '</b> · ' +
+          (reached ? '已成章' : '待落笔') + '</span></li>';
+      }).join('') + '</ul>' +
+    '</section>';
+  }
+
   function fmtLog(l){
     var s = UI.fmt.escape(l.text);
     if(l.type === 'story'){
@@ -67,7 +105,7 @@
     lastTopTs = newTs;
 
     if(!all.length){
-      return '<section class="card"><div class="empty">起居注尚空<span class="card-note">做些事就会开始记录——开殿、每日重置、后宫/朝政/征战……</span></div></section>';
+      return growthPanel() + ledgerPanel() + '<section class="card"><div class="empty">起居注尚空<span class="card-note">做些事就会开始记录——开殿、每日重置、后宫/朝政/征战……</span></div></section>';
     }
 
     /* 动态算各类型计数 */
@@ -109,7 +147,7 @@
         '</div><ul class="log-list">' + items + '</ul></div>';
     }).join('');
 
-    return '<section class="card">' +
+    return growthPanel() + ledgerPanel() + '<section class="card">' +
       '<div class="card-head"><span class="card-title">归档起居注</span>' +
       '<span class="card-note"><button class="chip sm" data-goto="log-map" title="查看起居注导图">🗳 发展导图 →</button> · 共 ' + all.length + ' 条 · 当前 ' + list.length + ' 条</span></div>' +
       chips +

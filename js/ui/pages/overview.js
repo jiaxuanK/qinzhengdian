@@ -43,6 +43,41 @@
     '</section>';
   }
 
+  /* 12-02 家族纪事：每月只露一条最有分量的家事，细项仍在名册里。 */
+  function familyPanel(s){
+    if(!QZD.harem || !QZD.harem.monthlyChronicle) return '';
+    var list = QZD.harem.monthlyChronicle(3);
+    if(!list.length) return '';
+    return '<section class="card">' +
+      '<div class="card-head"><span class="card-title">家族纪事</span>' +
+      '<span class="card-note">每月一记 · 细项在名册</span></div>' +
+      list.map(function(r){
+        return '<p class="today-line" style="margin:4px 0">' +
+          '<b>' + UI.fmt.escape(r.month) + '</b> · ' + UI.fmt.escape(r.text) + '</p>';
+      }).join('') +
+    '</section>';
+  }
+
+  /* 12-02 遗诏：本代选一条，传代时生效。只加开局钩子，不改帝阶条件。 */
+  function edictPanel(s){
+    if(!QZD.regime || !QZD.regime.edicts) return '';
+    var list = QZD.regime.edicts();
+    var cur = (s.regime && s.regime.lastEdict) || '';
+    var name = list.filter(function(e){ return e.id === cur; })[0];
+    return '<section class="card">' +
+      '<div class="card-head"><span class="card-title">遗诏</span>' +
+      '<span class="card-note">' + (name ? '上代：' + UI.fmt.escape(name.name) : '传代时生效') + '</span></div>' +
+      '<div class="btn-row">' + list.map(function(e){
+        return '<button class="chip sm' + (e.active ? ' active' : '') + '" data-edict="' + e.id +
+          '" title="' + UI.fmt.escape(e.text) + '">' + UI.fmt.escape(e.name) + '</button>';
+      }).join('') + '</div>' +
+      '<p class="page-foot" style="margin:6px 4px 0">' +
+        (list.filter(function(e){ return e.active; }).map(function(e){ return UI.fmt.escape(e.text); })[0] ||
+         '选一条留给下一代；不选则按守成传位。') +
+      '</p>' +
+    '</section>';
+  }
+
   function rate(num){
     return (Math.round((num || 0) * 100) / 100).toFixed(2);
   }
@@ -707,7 +742,7 @@
     return '<div class="overview-page">' +
       quickBar() + dynastyBanner() + emperorPanel(s) +
       actionPanel() + weekProgressCard() + quickProgressCard() +
-      researchPanel() + todayPanel(s) + memorialPanel(s) +
+      researchPanel() + todayPanel(s) + familyPanel(s) + edictPanel(s) + memorialPanel(s) +
     '</div>';
   }
 
@@ -724,6 +759,8 @@
     quickProgressCard: quickProgressCard,
     researchPanel: researchPanel,
     todayPanel: todayPanel,
+    familyPanel: familyPanel,
+    edictPanel: edictPanel,
     realmPanel: realmPanel,
     memorialPanel: memorialPanel
   };
@@ -735,6 +772,15 @@
       if(!QZD.quickLinks) return;
       var r = QZD.quickLinks.open(qo.getAttribute('data-ql-open'));
       if(!r.ok) UI.toast(r.error);
+      return;
+    }
+    var ed = e.target.closest && e.target.closest('[data-edict]');
+    if(ed){
+      if(!QZD.regime || !QZD.regime.setEdict) return;
+      var r = QZD.regime.setEdict(ed.getAttribute('data-edict'));
+      UI.toast(r.ok ? ('遗诏已定 · ' + r.edict.name) : (r.error || '设置失败'));
+      UI.onStateChanged();
+      UI.renderPage();
       return;
     }
     if(e.target.closest('[data-ql-manage]')){ showQuickLinksManager(); return; }

@@ -47,10 +47,19 @@
         /* S1：收工也是剧情情境（内部按每日一次 + focusQuiet 自行约束）
            12-02 一起练是私人爱好，不触发工作向的收工剧情 */
         if(!ev.isJoint && QZD.story) QZD.story.onFocusEnd();
+        /* 共忆：只要这场有她陪着，就记进共享账本；一起练另记 joint，不重复算工作专注 */
+        if(ev.companionId && QZD.story && QZD.story.noteShared){
+          QZD.story.noteShared(ev.isJoint ? 'joint' : 'focus', {
+            consortId: ev.companionId, minutes: ev.minutes, title: ev.title || ''
+          });
+        }
         /* 御极纪：本代专注分钟 / 周专注达到门槛时，讲帝王自己的长进。
-           12-02 一起练是私人爱好，不触发帝王线剧情 */
+           12-02 一起练是私人爱好，不走工作线；但仍记入治国格的「一起坐过」 */
         if(!ev.isJoint && QZD.emperorStory)
           QZD.emperorStory.onEvent('focus', { minutes: ev.minutes });
+        else if(ev.isJoint && QZD.emperorStory)
+          QZD.emperorStory.onEvent('joint', { minutes: ev.minutes,
+                                              companionId: ev.companionId });
         /* 12-02 一起练不计场次（场次是工作日专注的统计口径） */
         var cnt = (!ev.isJoint && QZD.study) ? QZD.study.bumpSession() : 0;
         /* 12-01 文案带标题与小目标完成标记：收工按钮路径不再自己弹 toast，统一走这里，

@@ -10,7 +10,7 @@
    ============================================================ */
 (function(){
   var DB_NAME = 'qzd-userpics';
-  var DB_VER = 1;
+  var DB_VER = 2;   /* 12-02：新增 meta store 存分组备注名 */
   var STORE = 'pics';       /* {key, group, name, blob, order} */
   var META = 'meta';        /* 可选：导入时间等 */
   var IMG_RE = /\.(jpe?g|png|webp|gif|bmp)$/i;
@@ -39,6 +39,9 @@
           var os = db.createObjectStore(STORE, { keyPath:'key' });
           os.createIndex('group', 'group', { unique:false });
         }
+        if(!db.objectStoreNames.contains(META)){
+          db.createObjectStore(META, { keyPath:'key' });
+        }
       };
       req.onsuccess = function(e){ resolve(e.target.result); };
       req.onerror = function(){ resolve(null); };
@@ -51,6 +54,31 @@
     return new Promise(function(res, rej){
       req.onsuccess = function(){ res(req.result); };
       req.onerror = function(){ rej(req.error); };
+    });
+  }
+  function metaStore(db, mode){ return db.transaction(META, mode).objectStore(META); }
+  function noteKey(group){ return 'note|' + String(group || ''); }
+  /* 12-02：分组备注名，按用户本机存储，不进公开清单、不上传。 */
+  function groupNotes(){
+    return openDB().then(function(db){
+      if(!db) return {};
+      return reqP(metaStore(db, 'readonly').getAll()).then(function(rows){
+        var out = {};
+        (rows || []).forEach(function(r){
+          if(r && r.group) out[r.group] = String(r.text || '');
+        });
+        return out;
+      });
+    }).catch(function(){ return {}; });
+  }
+  function setNote(group, text){
+    group = String(group || '').trim();
+    if(!group) return Promise.resolve({ ok:false, error:'分组不能为空' });
+    return openDB().then(function(db){
+      if(!db) return { ok:false, error:'浏览器不支持本地存储' };
+      return reqP(metaStore(db, 'readwrite').put({
+        key:noteKey(group), group:group, text:String(text || '').trim().slice(0, 20)
+      })).then(function(){ invalidateApplied(); return { ok:true }; });
     });
   }
 
@@ -156,7 +184,8 @@
      special 目录按 pose 数：6+ 打 special，不足降为普通绝色。 */
   function toManifest(){
     var RARE_MIN = 6, UNCOMMON_MIN = 4;
-    return list().then(function(rows){
+    return Promise.all([list(), groupNotes()]).then(function(res){
+      var rows = res[0], notes = res[1] || {};
       var grouped = {};
       var pool = [];
       rows.forEach(function(r){
@@ -175,7 +204,8 @@
       Object.keys(grouped).forEach(function(k){
         var g = grouped[k], n = g.poses.length;
         var entry = { folder:k, name:nameMap[k] || k, poses:g.poses.slice(), video:g.vids[0] || null };
-        if(k.indexOf('特殊/') === 0){
+        if(notes[k]) entry.name = notes[k];   /* 用户自定义备注优先于雅名 */
+        else if(k.indexOf('特殊/') === 0){
           entry.name = k.slice(3);
           entry.special = n >= RARE_MIN;
           special.push(entry);
@@ -202,7 +232,10 @@
     invalidateApplied();
     return openDB().then(function(db){
       if(!db) return { ok:false, error:'无法打开本地存储' };
-      return reqP(tx(db, 'readwrite').clear()).then(function(){ return { ok:true }; });
+      return Promise.all([
+        reqP(tx(db, 'readwrite').clear()),
+        reqP(metaStore(db, 'readwrite').clear())
+      ]).then(function(){ return { ok:true }; });
     });
   }
 
@@ -239,7 +272,8 @@
 
   /* 导出备份：{v,at,pics:[{group,name,isImg,type,data(base64)}]} */
   function exportPack(){
-    return list().then(function(rows){
+    return Promise.all([list(), groupNotes()]).then(function(res){
+      var rows = res[0], notes = res[1] || {};
       var tasks = rows.map(function(r){
         var known = r.type || (r.isImg ? guessType(r.name) : 'video/mp4');
         return normalizeBlob(r.blob, r.name, !!r.isImg, known).then(function(out){
@@ -249,7 +283,8 @@
         });
       });
       return Promise.all(tasks).then(function(pics){
-        return { v:1, at:Date.now(), pics:pics };
+        var noteList = Object.keys(notes).map(function(g){ return { group:g, text:notes[g] }; });
+        return { v:2, at:Date.now(), pics:pics, notes:noteList };
       });
     });
   }
@@ -287,7 +322,13 @@
           order:p.order||i, at:Date.now() };
         return reqP(store.put(rec)).then(function(){ n++; });
       });
-      return Promise.all(tasks).then(function(){ clearUrls(); invalidateApplied(); return { ok:true, added:n }; });
+      var noteTasks = Array.isArray(obj.notes) ? obj.notes.map(function(nt){
+        return reqP(metaStore(db, 'readwrite').put({
+          key:noteKey(nt && nt.group), group:String((nt && nt.group) || ''),
+          text:String((nt && nt.text) || '').trim().slice(0, 20)
+        }));
+      }) : [];
+      return Promise.all(tasks.concat(noteTasks)).then(function(){ clearUrls(); invalidateApplied(); return { ok:true, added:n }; });
     });
   }
   function guessType(name){
@@ -509,6 +550,7 @@
   QZD.userpics = {
     importFiles: importFiles, importPack: importPack, exportPack: exportPack,
     list: list, count: count, clear: clear, recompress: recompress, toManifest: toManifest,
+    groupNotes: groupNotes, setNote: setNote,
     applyToGame: applyToGame, ensureApplied: ensureApplied, unbindFromGame: unbindFromGame,
     urlOf: urlOf, clearUrls: clearUrls, relOf: relOf, groupOf: groupOf,
     IMG_RE: IMG_RE, VID_RE: VID_RE,

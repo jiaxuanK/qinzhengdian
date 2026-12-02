@@ -9,6 +9,13 @@
 (function(){
   var C = QZD.config, R = C.REGIME || {};
   var RANKS = R.RANKS || [];
+  /* 12-02 遗诏：本代选定，传代时自动生效。只给一次性开局资源与叙事钩子，
+     不改帝阶门槛（帝阶仍只看专注）。 */
+  var EDICTS = [
+    { id:'nong', name:'重农', text:'劝课农桑 · 新代国库 +120', gain:{ jinQian:120 } },
+    { id:'xi',   name:'息兵', text:'与民休息 · 新代国力 +80',  gain:{ guoJin:80 } },
+    { id:'xue',  name:'兴学', text:'开馆讲学 · 新代声望 +40、勤政 +30', gain:{ shengWang:40, qinZheng:30 } }
+  ];
 
   function S(){
     var st = QZD.state;
@@ -26,6 +33,8 @@
     if(typeof g.restoreCount !== 'number' || g.restoreCount < 0) g.restoreCount = 0;
     if(typeof g.weekKey !== 'string') g.weekKey = '';
     if(typeof g.generationStart !== 'string' || !g.generationStart) g.generationStart = QZD.stateIO.todayStr();
+    if(typeof g.pendingEdict !== 'string') g.pendingEdict = '';
+    if(typeof g.lastEdict !== 'string') g.lastEdict = '';
     return g;
   }
 
@@ -134,10 +143,33 @@
     return pick.title + ' · ' + pick.text;
   }
 
+  /* ---------- 12-02 遗诏传承 ---------- */
+  function edicts(){
+    var g = S();
+    return EDICTS.map(function(e){
+      return { id:e.id, name:e.name, text:e.text, active:g.pendingEdict === e.id };
+    });
+  }
+  function setEdict(id){
+    var g = S();
+    for(var i=0;i<EDICTS.length;i++){
+      if(EDICTS[i].id !== id) continue;
+      g.pendingEdict = id;
+      QZD.stateIO.save();
+      return { ok:true, edict:EDICTS[i] };
+    }
+    return { ok:false, error:'遗诏不存在' };
+  }
+  function edictOf(id){
+    for(var i=0;i<EDICTS.length;i++) if(EDICTS[i].id === id) return EDICTS[i];
+    return { id:'shoucheng', name:'守成', text:'循旧章而无加恩', gain:null };
+  }
+
   /* 传代：归档本代入年表 → 周期性外患(和亲质子) → 归零重爬。
      只重置身份，不动 fallCount / 妃子(含质子) / 资源 / 安定。 */
   function resetForNewGen(){
     var g = S(), st = QZD.state;
+    var edict = edictOf(g.pendingEdict);
     /* 1. 归档本代功过入年表（永久保存） */
     var hosted = (g.hostages || []).map(function(h){
       var id = typeof h === 'string' ? h : (h && h.id);
@@ -170,6 +202,11 @@
     g.restoreCount = 0;
     g.weekKey = weekKey();
     g.generationStart = QZD.stateIO.todayStr();
+    /* 2.5 遗诏生效：只在新代开局给一次性资源与叙事钩子，不碰帝阶门槛。 */
+    g.lastEdict = edict.id;
+    g.pendingEdict = '';
+    if(edict.gain && QZD.resources && QZD.resources.add) QZD.resources.add(edict.gain);
+    try { QZD.stateIO.pushLog('regime', '遗诏「' + edict.name + '」载入新代 · ' + edict.text); } catch(e){}
 
     /* 3. 周期性外患：满勤用户安定恒满也照样留下"迎回"目标。
        叙事写成和亲/质子（非战败），不扣资源、不降安定。保底留 1 妃。 */
@@ -183,9 +220,10 @@
         try { QZD.ui.toast((R.PERIODIC_HOSTAGE_TOAST || '{name}赴藩').replace('{name}', periodic.consort.name)); } catch(e){}
       }
     }
-    try { QZD.ui.toast('改元继统 · 第 ' + g.generation + ' 代 · ' + info.epitaph.split(' · ')[0]); } catch(e){}
+    try { QZD.ui.toast('改元继统 · 第 ' + g.generation + ' 代 · ' + info.epitaph.split(' · ')[0] +
+      ' · 遗诏「' + edict.name + '」'); } catch(e){}
     QZD.stateIO.save();
-    return { ok:true, generation:g.generation, archived:info, periodic:periodic };
+    return { ok:true, generation:g.generation, archived:info, periodic:periodic, edict:edict };
   }
 
   /* 启动检查：跨周则自动传代（幂等） */
@@ -324,6 +362,7 @@
     onFall: onFall,
     resetForNewGen: resetForNewGen,
     checkGeneration: checkGeneration,
+    edicts: edicts, setEdict: setEdict,
     weekKey: weekKey,
     epitaph: epitaph,
     chronicle: function(){ return (QZD.state.chronicle || []).slice(); },

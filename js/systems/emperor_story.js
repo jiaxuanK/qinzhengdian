@@ -9,6 +9,7 @@
 (function(){
   var CFG = QZD.config.EMPEROR_STORY || {};
   var LINES = CFG.LINES || [];
+  var GROWTH = QZD.config.GROWTH_STORY || {};
 
   function S(){
     var st = QZD.state;
@@ -17,6 +18,14 @@
     if(typeof e.version !== 'number') e.version = 1;
     if(!e.seen || typeof e.seen !== 'object') e.seen = {};
     if(!Array.isArray(e.history)) e.history = [];
+    /* 治国格四章：每代一份行为账，传代时归档而不是抹掉 */
+    if(!e.growth || typeof e.growth !== 'object' || Array.isArray(e.growth)) e.growth = {};
+    if(typeof e.growth.version !== 'number') e.growth.version = 1;
+    if(typeof e.growth.chapter !== 'number') e.growth.chapter = 0;
+    if(typeof e.growth.style !== 'string') e.growth.style = '';
+    if(!e.growth.byGeneration || typeof e.growth.byGeneration !== 'object' ||
+       Array.isArray(e.growth.byGeneration)) e.growth.byGeneration = {};
+    if(!Array.isArray(e.growth.history)) e.growth.history = [];
     return e;
   }
   function today(){ return QZD.stateIO.todayStr(); }
@@ -28,6 +37,161 @@
   }
   function regime(){ return QZD.state.regime || {}; }
   function generation(){ return regime().generation || 1; }
+
+  /* ---------- 治国格：本代行为账 ----------
+     只记真实发生过的事：专注分钟 / 办结奏折 / 同休 / 收工三问 / 回澜。
+     四章正文与最终「格」都从这份账取数，所以每个人的四章不一样。 */
+  function freshGrowth(){
+    return { focusSessions:0, focusMin:0, jointSessions:0, jointMin:0,
+             memorials:0, rests:0, restMin:0, wrapups:0,
+             crises:0, restores:0, rankUps:0,
+             firstAction:'', style:'', startedAt:Date.now() };
+  }
+  function generationRecord(){
+    var e = S(), gen = generation(), r = e.growth.byGeneration[gen];
+    if(!r || typeof r !== 'object' || Array.isArray(r)){
+      r = freshGrowth(); e.growth.byGeneration[gen] = r;
+    }
+    var keys = Object.keys(e.growth.byGeneration);
+    while(keys.length > 12){
+      delete e.growth.byGeneration[keys.shift()];
+    }
+    return r;
+  }
+  function bumpGrowth(type, extra){
+    var r = generationRecord();
+    extra = extra || {};
+    if(!r.firstAction) r.firstAction = type;
+    var min = Math.max(0, Number(extra.minutes) || 0);
+    if(type === 'focus'){ r.focusSessions++; r.focusMin += min; }
+    else if(type === 'joint'){ r.jointSessions++; r.jointMin += min; }
+    else if(type === 'memorial'){ r.memorials++; }
+    else if(type === 'rest'){ r.rests++; r.restMin += min; }
+    else if(type === 'wrapup'){ r.wrapups++; }
+    else if(type === 'stability'){ r.crises++; }
+    else if(type === 'restore'){ r.restores++; }
+    else if(type === 'rank'){ r.rankUps++; }
+    return r;
+  }
+  function fmt(tpl, vars){
+    return String(tpl || '').replace(/\{(\w+)\}/g, function(m, k){
+      return vars[k] == null ? '' : String(vars[k]);
+    });
+  }
+  var FIRST_ACTION_LINE = {
+    login:'你先坐到案前，把上一代的旧印收进匣里',
+    focus:'你先点起一炷香，坐住了一段无声的工夫',
+    joint:'你先让她坐在案侧，同练了一回',
+    memorial:'你先翻开最压手的那本折子',
+    rest:'你先按着呼吸把心收回胸腔',
+    wrapup:'你先写下三问，给这一天留了收尾',
+    stability:'你先摊开舆图，把坏消息摆到明处',
+    restore:'你先把旧诏重写一遍，给回来的人留了退路',
+    rank:'你先把帝阶册翻回旧页，看了看来路'
+  };
+  function firstLine(r){
+    return FIRST_ACTION_LINE[r.firstAction] || '你先从最眼前的一件小事动手';
+  }
+  function focusLine(r){
+    if(!r.focusSessions){
+      return '案头还没攒够整段静坐，你便先把纸角一张张理齐';
+    }
+    return '你已坐过 ' + r.focusSessions + ' 回，共 ' + Math.round(r.focusMin) +
+      ' 分钟' + (r.jointSessions ? '，其中 ' + r.jointSessions + ' 回是同练' : '');
+  }
+  function memorialLine(r){
+    var bits = ['你办结 ' + r.memorials + ' 折'];
+    if(r.wrapups) bits.push('写下 ' + r.wrapups + ' 次收工三问');
+    if(r.rests) bits.push('歇过 ' + r.rests + ' 回');
+    return bits.join('，') + '。';
+  }
+  function growthStyle(r){
+    var arr = GROWTH.STYLES || [], best = arr.length ? arr[0] : null;
+    var scores = {
+      focus: r.focusMin / 60 + r.focusSessions * 0.5,
+      memorial: r.memorials * 2 + r.wrapups * 0.5,
+      rest: r.rests * 2 + r.restMin / 10,
+      restore: r.restores * 4 + (r.crises ? 1 : 0)
+    };
+    var top = -Infinity;
+    arr.forEach(function(s){
+      var v = scores[s.id] || 0;
+      if(v > top){ top = v; best = s; }
+    });
+    return top > 0 ? best : (arr[0] || null);
+  }
+  function styleLine(r, style){
+    if(!style) return '你把账本合上，仍说不清该叫什么。';
+    return '你坐过 ' + r.focusSessions + ' 回、办结 ' + r.memorials +
+      ' 折、歇过 ' + r.rests + ' 回、把 ' + r.restores +
+      ' 次风波压回去，于是治国格落在「' + style.name + '」：' + style.line;
+  }
+  function growthEvidence(r){
+    return '本代实证 · 专注 ' + Math.round(r.focusMin) + ' 分 / ' + r.focusSessions +
+      ' 回 · 奏折 ' + r.memorials + ' · 同练 ' + r.jointSessions +
+      ' · 休息 ' + r.rests + ' · 三问 ' + r.wrapups + ' · 回澜 ' + r.restores;
+  }
+  function resetGrowth(){
+    var e = S(), r = generationRecord();
+    e.growth.history.push({ at:Date.now(), generation:generation(),
+      chapter:e.growth.chapter, style:e.growth.style,
+      focusMin:r.focusMin, memorials:r.memorials, rests:r.rests,
+      wrapups:r.wrapups, restores:r.restores });
+    while(e.growth.history.length > 20) e.growth.history.shift();
+    e.growth.chapter = 0;
+    e.growth.style = '';
+    e.growth.byGeneration[generation()] = freshGrowth();
+  }
+  /* 一章一次调用，最多推一章；第 7 日传代前也会先补最后一章再归档 */
+  function maybeGrowth(force){
+    if(GROWTH.ENABLED === false) return { ok:false, reason:'治国格已关闭' };
+    var e = S(), r = generationRecord();
+    var chapters = GROWTH.CHAPTERS || [], idx = e.growth.chapter || 0;
+    var ch = chapters[idx];
+    if(!ch) return { ok:false, reason:'本代治国格已四章俱全' };
+    if(!force && dayIndex() < (ch.day || 1)) return { ok:false, reason:'未到章节之日' };
+    var style = growthStyle(r);
+    var vars = {
+      day: dayIndex(), firstLine:firstLine(r), focusLine:focusLine(r),
+      memorialLine:memorialLine(r), styleLine:styleLine(r, style),
+      focusMin:Math.round(r.focusMin), memorials:r.memorials,
+      rests:r.rests, wrapups:r.wrapups, restores:r.restores,
+      styleName:style ? style.name : ''
+    };
+    var final = idx === chapters.length - 1;
+    var rewardSrc = final ? (style && style.reward) : ch.reward;
+    var reward = applyReward(rewardSrc);
+    var res = {
+      ok:true, kind:'emperor', event:'growth',
+      lineId:ch.id, lineName:'治国格 · ' + ch.name,
+      title:'治国格 · 第 ' + (idx + 1) + ' 章 · ' + ch.name,
+      text:fmt(ch.text, vars), reason:fmt(ch.reason, vars),
+      attrNote:growthEvidence(r), reward:reward,
+      generation:generation(), dayIndex:dayIndex(),
+      rank:regime().rank || 1,
+      stability:(QZD.state.dynasty && typeof QZD.state.dynasty.stability === 'number')
+        ? QZD.state.dynasty.stability : 80,
+      stage:idx + 1, total:chapters.length, at:Date.now(), queued:false
+    };
+    if(final && style) res.styleName = style.name;
+    e.growth.chapter = idx + 1;
+    if(final && style) e.growth.style = style.name;
+    e.growth.history.push({ at:res.at, generation:res.generation,
+      dayIndex:res.dayIndex, chapter:res.stage, lineId:ch.id,
+      style:style ? style.name : '', text:res.text });
+    while(e.growth.history.length > 20) e.growth.history.shift();
+    QZD.stateIO.pushLog('story', '治国格 · 第 ' + res.stage + ' 章 · ' + ch.name +
+      ' —— ' + res.text + '　【' + res.attrNote + '】' +
+      (reward.log ? '　' + reward.log : ''));
+    QZD.stateIO.save();
+    if(QZD.story && QZD.story.queuePresent){
+      QZD.story.queuePresent(res);
+      res.queued = true;
+    }else if(QZD.ui && QZD.ui.toast){
+      QZD.ui.toast(res.title + ' · ' + res.text.slice(0, 20) + '…');
+    }
+    return res;
+  }
   /* 本代第几天：按 generationStart 算，封顶 7 天；跨周传代后重新从 1 起 */
   function dayIndex(){
     var start = regime().generationStart || today();
@@ -134,9 +298,14 @@
 
   /* 事件强推：只取第一条本代未演、且条件齐全的线；不进妃子随机池 */
   function onEvent(type, extra){
+    extra = extra || {};
+    /* 哪怕事件线已演完、或正在专注不弹窗，行为也要进账；
+       治国格写的是这七天真实做过的事，不是弹窗次数。 */
+    bumpGrowth(type, extra);
     if(!CFG.ENABLED) return { ok:false, reason:'御极纪已关闭' };
     if(quiet()) return { ok:false, reason:'专注中，御极纪暂且不扰', quiet:true };
-    extra = extra || {};
+    /* 传代在前七章补完后才归档，否则第 7 日最后一章永远赶不上 */
+    if(type === 'generation') maybeGrowth(true);
     var st = S(), c = buildCtx(type, extra), line = null, i;
     for(i = 0; i < LINES.length; i++){
       var L = LINES[i];
@@ -145,7 +314,12 @@
       if(!match(L.when, c)) continue;
       line = L; break;                 /* 配置顺序 = 优先级，特殊在前、通用在后 */
     }
-    if(!line) return { ok:false, reason:'本代暂无新的御极纪', event:type };
+    if(!line){
+      /* 事件线走完也不空过：治国格按第 1/3/5/7 日继续写 */
+      var grown = maybeGrowth(false);
+      return { ok:false, reason:'本代暂无新的御极纪', event:type,
+               growth: grown && grown.ok ? grown.lineId : null };
+    }
     st.seen[line.id] = c.generation;
     var reward = applyReward(line.reward);
     var res = {
@@ -165,7 +339,7 @@
     QZD.stateIO.pushLog('story', '御极纪 · ' + line.name +
       '（第 ' + c.generation + ' 代 · 第 ' + c.dayIndex + ' 日） —— ' + line.text +
       (res.attrNote ? '　【' + res.attrNote + '】' : '') +
-      (res.log ? '　' + res.log : ''));
+      (reward.log ? '　' + reward.log : ''));
     QZD.stateIO.save();
     if(QZD.story && QZD.story.queuePresent){
       QZD.story.queuePresent(res);
@@ -173,6 +347,7 @@
     }else if(QZD.ui && QZD.ui.toast){
       QZD.ui.toast(res.title + ' · ' + res.text.slice(0, 24) + '…');
     }
+    if(type === 'generation') resetGrowth();
     return res;
   }
 
@@ -210,12 +385,18 @@
       if(Object.prototype.hasOwnProperty.call(st.seen, k) && st.seen[k] === gen) seen.push(k);
     }
     return { generation: gen, dayIndex: dayIndex(), seen: seen,
-             history: st.history.slice(-20) };
+             history: st.history.slice(-20),
+             growth: { chapter: st.growth.chapter || 0, style: st.growth.style || '',
+                       record: generationRecord(),
+                       history: st.growth.history.slice(-20) } };
   }
 
   QZD.emperorStory = {
     state: S, lines: LINES, onEvent: onEvent,
     present: present, status: status, dayIndex: dayIndex,
-    buildCtx: buildCtx, match: match
+    buildCtx: buildCtx, match: match,
+    /* 治国格：行为入账 / 章节推演 / 只读账本，给新机制与测试用 */
+    noteGrowth: bumpGrowth, onGrowth: maybeGrowth,
+    growthState: generationRecord, growthStyles: function(){ return GROWTH.STYLES || []; }
   };
 })();

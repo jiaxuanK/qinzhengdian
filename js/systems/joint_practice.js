@@ -104,6 +104,11 @@
       herGain = lr && lr.ok ? herPts : 0;
       levelUp = after > before;
     }
+    /* 共忆：她的才艺点与我的作品集已记；这里只补两人共同经历的一笔 */
+    if(Q.story && Q.story.noteShared) Q.story.noteShared('practice', {
+      consortId: consortId, hobby: h.name, minutes: myMin,
+      skill: herSkill, level: after, levelUp: levelUp
+    });
     if(Q.stateIO && Q.stateIO.pushLog) Q.stateIO.pushLog('practice',
       '一同练「' + h.name + '」· ' + c.name + ' 同练' + herSkill + ' +' + herGain +
       ' 点 · 专注 ' + myMin + ' 分' + (work ? ' · ' + work : ''));

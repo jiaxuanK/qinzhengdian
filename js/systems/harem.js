@@ -1027,6 +1027,30 @@
     return { ok:true, consort:c, name:c.name };
   }
 
+  /* 12-02 家族纪事：从现有起居注里每月挑 1 条最值得记的事。
+     纯派生、不新增数值、不写盘；日常细项仍在名册/皇子页可查。 */
+  function monthlyChronicle(n){
+    var logs = (QZD.state.logs || []).slice().sort(function(a, b){
+      return (b && b.ts || 0) - (a && a.ts || 0);
+    });
+    var byMonth = {};
+    logs.forEach(function(l){
+      if(!l || !l.ts || ['harem','story','life'].indexOf(l.type) < 0) return;
+      var text = String(l.text || '');
+      var score = /诞下皇子/.test(text) ? 4
+        : /天赋/.test(text) ? 3
+        : /长成|入朝|致仕|复起/.test(text) ? 2 : 0;
+      if(!score) return;
+      var d = new Date(l.ts);
+      var key = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+      var cur = byMonth[key];
+      if(!cur || score > cur.score || (score === cur.score && l.ts > cur.ts))
+        byMonth[key] = { month:key, text:text, score:score, ts:l.ts };
+    });
+    return Object.keys(byMonth).sort().reverse().slice(0, Math.max(1, Number(n) || 3))
+      .map(function(k){ return byMonth[k]; });
+  }
+
   QZD.harem = {
     list: consorts,
     allList: rawConsorts,
@@ -1035,6 +1059,7 @@
     restoreConsort: restoreConsort,
     princes: princes,
     activePrinces: activePrinces,
+    monthlyChronicle: monthlyChronicle,
     retiredPrinces: retiredPrinces,
     consortById: function(id){ return findById(consorts(), id); },
     summonCost: H.SUMMON_COST_QIN,

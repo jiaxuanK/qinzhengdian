@@ -30,6 +30,9 @@
     if(typeof d.lastPenaltyAt !== 'number') d.lastPenaltyAt = 0;
     if(typeof d.noDeedDays !== 'number') d.noDeedDays = 0;
     if(typeof d.restoredGen !== 'number') d.restoredGen = 0;
+    /* 12-02 安定度因果账本：逐日记录「时长→档位→加减→净变化」，
+       只留最近 60 条，给起居注展示可读因果，不改变任何结算数值。 */
+    if(!Array.isArray(d.ledger)) d.ledger = [];
     return d;
   }
   function today(){ return QZD.stateIO.todayStr(); }
@@ -205,6 +208,7 @@
     full:'达标且打卡全满', exceptional:'超额勤政'
   };
   function tierNameOf(k){ return TIER_NAMES[k] || k || ''; }
+  function signed(n){ n = Number(n) || 0; return (n >= 0 ? '+' : '') + n; }
   /* ---------- 取数层：某一天的原始数据 ----------
      11-26 重构：旧版只有 todayTier()，只能判"今天"。可日结算是在开机时跑的，
      那一刻今天的专注分钟必为 0（今天的活还没干），于是整天的努力从来没进过档位，
@@ -419,9 +423,19 @@
       if(j.key === 'absent') missedDays++;
       tiers.push({ date:day, key:j.key, delta:j.delta, extra:extra,
                    rawMin:j.rawMin, nightMin:j.nightMin, focusMin:j.focusMin });
+      /* 因果账本：一条一眼看懂的解释，不写盘以外的额外系统。 */
+      var why = tierNameOf(j.key) + ' · 专注 ' + j.rawMin + ' 分';
+      if(j.nightMin) why += '（夜勤 ' + j.nightMin + ' 分折半 → ' + j.focusMin + ' 分）';
+      why += ' · 日目标 ' + j.target + ' 分 → 安定 ' + signed(j.delta);
+      if(extra) why += ' · 早睡 ' + signed(extra);
+      d.ledger.push({ date:day, key:j.key, name:tierNameOf(j.key),
+                      rawMin:j.rawMin, focusMin:j.focusMin, nightMin:j.nightMin,
+                      target:j.target, delta:j.delta, extra:extra, net:j.delta + extra,
+                      text:why });
       d.lastSettledDate = day;
       day = shiftDay(day, 1);
     }
+    if(d.ledger.length > 60) d.ledger = d.ledger.slice(-60);
     d.lastLoginDate = t;
     var r = applyDelta(totalDelta);
     var pen = applyPeriodPenalty();
@@ -568,6 +582,8 @@
     tierNameOf: tierNameOf, targetFor: targetFor,
     /* 11-29：档位阶梯（进度条只读） */
     tierLadder: tierLadder,
+    /* 12-02：安定度因果账本（只读，最近 n 日） */
+    history: function(n){ return S().ledger.slice(-Math.max(1, Math.min(60, n || 7))); },
     view: view, levelOf: levelOf, levelName: levelName,
     state: S, applyDelta: applyDelta   /* applyDelta 暴露给测试确定性覆盖 */
   };

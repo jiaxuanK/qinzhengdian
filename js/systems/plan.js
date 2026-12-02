@@ -133,6 +133,44 @@
     return { ok: true };
   }
 
+  /* 12-02 收工三问：完成度 / 卡点 / 下一步。
+     只做经验沉淀，不挂任何资源或安定度奖励；可跳过。 */
+  function wrapups(){
+    if(!Array.isArray(P().wrapups)) P().wrapups = [];
+    return P().wrapups;
+  }
+  function addWrapup(o){
+    o = o || {};
+    var degree = String(o.degree || '').trim().slice(0, 12);
+    var block = String(o.block || '').trim().slice(0, 120);
+    var next = String(o.next || '').trim().slice(0, 120);
+    if(!degree && !block && !next) return { ok:false, skipped:true };
+    var rec = {
+      at: Date.now(), degree: degree, block: block, next: next,
+      minutes: Math.round((Number(o.minutes) || 0) * 10) / 10,
+      memorialId: o.memorialId || null, title: String(o.title || '').slice(0, 60),
+      companionId: o.companionId || o.consortId || null
+    };
+    wrapups().push(rec);
+    while(wrapups().length > 100) wrapups().shift();
+    IO.pushLog('life', '收工三问 · 完成度' + (degree || '未填') +
+      ' · 卡点：' + (block || '无') + ' · 下一步：' + (next || '无'));
+    /* 三问有她陪着收尾，才进共忆；否则只沉淀为帝王治国格的收束证据 */
+    if(rec.companionId && QZD.story && QZD.story.noteShared){
+      QZD.story.noteShared('wrapup', { consortId: rec.companionId, degree: degree,
+                                       block: block, next: next, title: rec.title });
+    }
+    if(QZD.emperorStory) QZD.emperorStory.onEvent('wrapup', {
+      minutes: rec.minutes, degree: degree, memorialId: rec.memorialId
+    });
+    IO.save();
+    return { ok:true, wrapup:rec };
+  }
+  function recentWrapups(n){
+    var k = Math.max(1, Math.min(100, Number(n) || 10));
+    return wrapups().slice(-k).reverse();
+  }
+
   /* 最近 n 天进展（新→旧） */
   function recent(days){
     var n = Number(days) || 7;
@@ -161,6 +199,7 @@
     toggleGoal: toggleGoal,
     setGoalNode: setGoalNode,
     addProgress: addProgress,
+    addWrapup: addWrapup, recentWrapups: recentWrapups,
     progress: function(){ return P().progress; },
     recent: recent,
     progressByGoal: progressByGoal
