@@ -88,39 +88,23 @@
 
   function start(){
     QZD.stateIO.load();
-    /* 本机图包存在独立 IndexedDB，刷新后 blob: 地址会失效；
-       必须在渲染前重新生成并覆盖 QZD.ASSETS，否则新抽的妃子没有立绘。 */
     var picsAllowed = !QZD.state.settings || QZD.state.settings.userpicsEnabled !== false;
-    if(picsAllowed && QZD.userpics && QZD.userpics.count && QZD.userpics.applyToGame){
-      var counted = QZD.userpics.count();
-      if(!counted || !counted.then){ startAfterAssets(); return; }
-      /* 国内 WebView 里 IDB 偶发挂起：最多等 1.5s，绝不卡住进殿。 */
-      var timedOut = false;
-      return Promise.race([
-        counted,
-        new Promise(function(res){ setTimeout(function(){ timedOut = true; res(0); }, 1500); })
-      ]).then(function(n){
-        if(!n){
-          /* 1.5s 超时：先渲染不卡进殿；但 IDB 若随后返回，仍要补绑定+重绘，
-             否则 c.img 是空 → 妃子显示程序化头像（「立绘老是丢失」的根因之一）。 */
-          counted.then(function(lateN){
-            if(!lateN || !QZD.userpics.applyToGame) return;
-            return QZD.userpics.applyToGame().then(function(r){
-              if(!r || !(r.rebound > 0)) return;
-              /* UI 可能还没 init（超时分支先渲染）——等一帧再重绘，确保立绘绑定后可见 */
-              setTimeout(function(){
-                if(QZD.ui && QZD.ui.renderPage) QZD.ui.renderPage();
-              }, 60);
-            });
-          }).catch(function(){});
-          return null;
-        }
-        return QZD.userpics.applyToGame();
-      }).then(function(){ startAfterAssets(); }).catch(function(){ startAfterAssets(); });
-    }
     /* 清档后图包保留但暂不生效：恢复公开清单，等用户手动应用或重新导入。 */
-    if(QZD.userpics && QZD.userpics.unbindFromGame) QZD.userpics.unbindFromGame();
+    if(!picsAllowed && QZD.userpics && QZD.userpics.unbindFromGame){
+      QZD.userpics.unbindFromGame();
+    }
+    /* 本机图包不再阻塞进殿：先渲染，再在空闲时按本浏览器 IndexedDB 生成 blob 清单。
+       每个用户图包彼此独立；导入/导出/清除入口不变。绑定后若有重绘则刷新一次页面。 */
     startAfterAssets();
+    if(picsAllowed && QZD.userpics && QZD.userpics.ensureApplied){
+      var applyWhenIdle = function(){
+        QZD.userpics.ensureApplied().then(function(r){
+          if(r && r.ok && r.rebound > 0 && QZD.ui && QZD.ui.renderPage) QZD.ui.renderPage();
+        }).catch(function(){});
+      };
+      if(window.requestIdleCallback) requestIdleCallback(applyWhenIdle, { timeout: 1200 });
+      else setTimeout(applyWhenIdle, 0);
+    }
   }
 
   /* 探测存储 → localStorage 可用则同步启动；被禁则先异步回读 IndexedDB 镜像再启动 */

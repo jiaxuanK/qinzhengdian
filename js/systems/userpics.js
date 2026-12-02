@@ -24,6 +24,10 @@
   /* 记住页面最初加载到的公开素材清单，供清档后「解除绑定但保留图包」还原。 */
   var baseAssets = null;
   try{ baseAssets = (window.QZD && QZD.ASSETS) ? JSON.parse(JSON.stringify(QZD.ASSETS)) : null; }catch(e){}
+  /* 启动不再同步等 IndexedDB；首次空闲时按本浏览器图包生成一次清单。
+     图包变更（导入/清除/压缩/解绑）后必须失效，下次再读最新 DB。 */
+  var appliedPromise = null;
+  function invalidateApplied(){ appliedPromise = null; }
 
   function openDB(){
     return new Promise(function(resolve){
@@ -103,6 +107,7 @@
         var tasks = rows.map(function(rec){ return reqP(store.put(rec)); });
         return Promise.all(tasks).then(function(){
           clearUrls();
+          invalidateApplied();
           return {
             ok:true, added:rows.length, groups:uniqueGroups(rows),
             compressedImages:compressedImages, savedBytes:savedBytes
@@ -194,6 +199,7 @@
 
   function clear(){
     clearUrls();
+    invalidateApplied();
     return openDB().then(function(db){
       if(!db) return { ok:false, error:'无法打开本地存储' };
       return reqP(tx(db, 'readwrite').clear()).then(function(){ return { ok:true }; });
@@ -224,6 +230,7 @@
         });
         return Promise.all(tasks).then(function(){
           clearUrls();
+          invalidateApplied();
           return { ok:true, changed:changed, savedBytes:savedBytes };
         });
       });
@@ -280,7 +287,7 @@
           order:p.order||i, at:Date.now() };
         return reqP(store.put(rec)).then(function(){ n++; });
       });
-      return Promise.all(tasks).then(function(){ clearUrls(); return { ok:true, added:n }; });
+      return Promise.all(tasks).then(function(){ clearUrls(); invalidateApplied(); return { ok:true, added:n }; });
     });
   }
   function guessType(name){
@@ -393,6 +400,7 @@
       : { emperor:[], rare:[], uncommon:[], pool:[], special:[] };
     if(QZD.state && QZD.state.settings) QZD.state.settings.userpicsEnabled = false;
     clearUrls();
+    invalidateApplied();
     return Promise.resolve({ ok:true });
   }
 
@@ -401,7 +409,7 @@
      2) 已存在妃子按 rareKey 重新绑定 poses/img（刷新旧妃子的图）
      返回统计供 UI 提示。 */
   function applyToGame(){
-    return toManifest().then(function(m){
+    appliedPromise = toManifest().then(function(m){
       window.QZD = window.QZD || {};
       /* 本机图包只管妃子；皇帝立绘仍用公开素材（baseAssets）。
          不能整个替换 QZD.ASSETS —— 否则 emperor 变空，「换头像」按钮会 disabled。 */
@@ -482,12 +490,26 @@
       return { ok:true, rare:(m.rare||[]).length, special:(m.special||[]).length,
                pool:(m.pool||[]).length, rebound:rebound };
     });
+    return appliedPromise;
+  }
+
+  /* 启动空闲时按需应用：每个用户的图包只存在自己的浏览器 IndexedDB，
+     这里临时 count 一次避免空包也走 blob URL 生成。 */
+  function ensureApplied(){
+    if(appliedPromise) return appliedPromise;
+    if(QZD.state && QZD.state.settings && QZD.state.settings.userpicsEnabled === false)
+      return Promise.resolve({ ok:false, skipped:true });
+    appliedPromise = count().then(function(n){
+      if(!n) return { ok:false, empty:true };
+      return applyToGame();
+    }).catch(function(){ return { ok:false }; });
+    return appliedPromise;
   }
 
   QZD.userpics = {
     importFiles: importFiles, importPack: importPack, exportPack: exportPack,
     list: list, count: count, clear: clear, recompress: recompress, toManifest: toManifest,
-    applyToGame: applyToGame, unbindFromGame: unbindFromGame,
+    applyToGame: applyToGame, ensureApplied: ensureApplied, unbindFromGame: unbindFromGame,
     urlOf: urlOf, clearUrls: clearUrls, relOf: relOf, groupOf: groupOf,
     IMG_RE: IMG_RE, VID_RE: VID_RE,
     MAX_IMG_EDGE: MAX_IMG_EDGE, IMG_QUALITY: IMG_QUALITY,
