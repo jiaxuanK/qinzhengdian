@@ -596,37 +596,139 @@
     return n;
   }
 
-  /* 皇后更衣：文件夹名即装扮名，来自 js/outfit-manifest.js */
+  /* 导入皇后图包：选「皇后」文件夹本身，子文件夹名即装扮名。
+     图片只存本机 IndexedDB，不进部署包、不上传。 */
+  function importQueenPack(){
+    if(!QZD.userpics || !QZD.userpics.importFiles){ UI.toast('图包模块未加载'); return; }
+    var inp = document.createElement('input');
+    inp.type = 'file';
+    inp.setAttribute('webkitdirectory','');
+    inp.setAttribute('mozdirectory','');
+    inp.multiple = true;
+    inp.style.cssText = 'position:absolute;left:-9999px;top:-9999px;opacity:0';
+    document.body.appendChild(inp);
+    inp.addEventListener('change', function(){
+      var fs = inp.files; inp.remove();
+      if(!fs || !fs.length) return;
+      UI.toast('正在导入 ' + fs.length + ' 个文件…');
+      QZD.userpics.importFiles(fs).then(function(r){
+        if(!r.ok){ UI.toast(r.error || '导入失败'); return; }
+        return QZD.userpics.applyToGame().then(function(a){
+          document.querySelectorAll('.modal-mask').forEach(function(m){
+            if(m.parentNode) m.parentNode.removeChild(m);
+          });
+          UI.renderPage();
+          if(!a || !a.queen){
+            UI.toast('导入 ' + r.added + ' 张，但没认出皇后装扮 —— 请选中「皇后」这个文件夹本身');
+            return;
+          }
+          UI.toast('皇后装扮已导入 ' + a.queen + ' 套 · 图只存在本机');
+          openOutfitDialog();
+        });
+      }).catch(function(err){ UI.toast('导入失败：' + (err && err.message || err)); });
+    });
+    if(window.requestAnimationFrame) requestAnimationFrame(function(){ inp.click(); });
+    else setTimeout(function(){ inp.click(); }, 0);
+  }
+
+  /* 手机端专用：iOS 选不了文件夹，只能选单个文件 → 用 .json 图包 */
+  function importQueenPackJSON(){
+    if(!QZD.userpics || !QZD.userpics.importPack){ UI.toast('图包模块未加载'); return; }
+    var inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = '.json,application/json';
+    inp.style.cssText = 'position:absolute;left:-9999px;top:-9999px;opacity:0';
+    document.body.appendChild(inp);
+    inp.addEventListener('change', function(){
+      var f = inp.files && inp.files[0]; inp.remove();
+      if(!f) return;
+      UI.toast('正在读入图包…');
+      var fr = new FileReader();
+      fr.onload = function(){
+        var pack = null;
+        try{ pack = JSON.parse(String(fr.result || '')); }catch(e){ UI.toast('文件不是有效的图包 JSON'); return; }
+        QZD.userpics.importPack(pack).then(function(r){
+          if(!r || !r.ok){ UI.toast((r && r.error) || '导入失败'); return; }
+          return QZD.userpics.applyToGame().then(function(a){
+            document.querySelectorAll('.modal-mask').forEach(function(m){
+              if(m.parentNode) m.parentNode.removeChild(m);
+            });
+            UI.renderPage();
+            if(!a || !a.queen){
+              UI.toast('图包里没有「皇后/装扮名/图片」结构，已跳过');
+              return;
+            }
+            UI.toast('皇后装扮已导入 ' + a.queen + ' 套 · ' + r.added + ' 张 · 只存本机');
+            openOutfitDialog();
+          });
+        }).catch(function(err){ UI.toast('导入失败：' + (err && err.message || err)); });
+      };
+      fr.onerror = function(){ UI.toast('读文件失败'); };
+      fr.readAsText(f);
+    });
+    if(window.requestAnimationFrame) requestAnimationFrame(function(){ inp.click(); });
+    else setTimeout(function(){ inp.click(); }, 0);
+  }
+
+  /* 导出皇后图包为 .json：电脑上导出 → 传到手机 → 手机「导入图包」选它 */
+  function exportQueenPackJSON(){
+    if(!QZD.userpics || !QZD.userpics.exportQueenPack){ UI.toast('图包模块未加载'); return; }
+    UI.toast('正在打包皇后图包…');
+    QZD.userpics.exportQueenPack(function(done, total){
+      if(done === total || done % 10 === 0) UI.toast('打包中 ' + done + '/' + total);
+    }).then(function(pack){
+      if(!pack.pics.length){ UI.toast('本机还没有皇后图，先导入再导出'); return; }
+      var blob = new Blob([JSON.stringify(pack)], { type:'application/json' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = '勤政殿-皇后图包-' + new Date().toISOString().slice(0, 10) + '.json';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function(){ URL.revokeObjectURL(url); }, 1500);
+      UI.toast('已导出 ' + pack.pics.length + ' 张 · ' + (blob.size / 1048576).toFixed(1) + 'MB');
+    }).catch(function(err){ UI.toast('导出失败：' + (err && err.message || err)); });
+  }
+
+  /* 皇后更衣：装扮名即文件夹名，来自 js/outfit-manifest.js（内建）
+     或本机图包「皇后/<装扮名>/」（用户自己导入，图只存在本机）。 */
   function openOutfitDialog(){
     if(!QZD.queen){ UI.toast('换装模块未加载'); return; }
     var all = QZD.queen.outfits(), cur = QZD.queen.current();
-    if(!all.length){
-      UI.modal({
-        title: '皇后更衣',
-        body: '<p>尚未找到皇后图片。请把图片按下面结构放好，再点「重新扫描装扮」：</p>' +
-          '<p class="card-note">assets/images/皇后/常服/01.jpg<br>assets/images/皇后/朝服/01.jpg</p>',
-        cancelText: '关闭'
-      });
-      return;
-    }
     var cards = all.map(function(o){
       var on = o.name === cur.name;
+      var cover = o.cover || '';
+      var thumb = (QZD.portrait && QZD.portrait.smallOf) ? QZD.portrait.smallOf(cover) : cover;
       return '<button class="outfit-item' + (on ? ' active' : '') + '" data-wear="' +
         UI.fmt.escape(o.name) + '">' +
-        (o.cover ? '<img src="' + UI.fmt.escape(o.cover) + '" alt="" loading="lazy">' :
+        (cover ? '<img src="' + UI.fmt.escape(thumb) + '" data-full="' + UI.fmt.escape(cover) +
+          '" alt="" loading="lazy" decoding="async" ' +
+          'onerror="QZD.portrait.thumbError(this)">' :
           '<span class="outfit-ph">暂无立绘</span>') +
         '<b>' + UI.fmt.escape(o.name) + '</b><small>' + (o.images || []).length + ' 张' +
         (on ? ' · 当前穿着' : '') + '</small></button>';
     }).join('');
+    /* 只有内建默认装时，明确告诉玩家怎么解锁更多 */
+    var onlyBuiltin = all.length <= 1;
+    var tip = onlyBuiltin
+      ? '<p class="card-note">现在只有内建默认装。导入自己的「皇后 / 装扮名 / 图片」文件夹后，' +
+        '这里会列出全部装扮，名册、陪伴、剧情里的立绘一起跟着换。</p>'
+      : '<p class="card-note">装扮来自「皇后」目录下的文件夹；换上后名册、陪伴、剧情里的立绘都会跟着变。</p>';
     UI.modal({
-      title: '皇后更衣 · ' + UI.fmt.escape(cur.name || '未选'),
+      title: '皇后更衣' + (cur.name ? ' · ' + UI.fmt.escape(cur.name) : ''),
       wide: true,
       cancelText: '关闭',
-      body: '<p class="card-note">装扮来自「皇后」目录下的文件夹；换上后名册、陪伴、剧情里的立绘都会跟着变。</p>' +
-        '<div class="outfit-grid">' + cards + '</div>' +
-        '<p class="card-note">' + (cur.manual ? '当前为手动选择' : '当前为自动换装') +
-        ' · 加了新的装扮文件夹后：</p>' +
-        '<button class="btn ghost" data-outfit-refresh>重新扫描装扮</button>',
+      body: tip +
+        (all.length ? '<div class="outfit-grid">' + cards + '</div>'
+                    : '<p class="card-note">尚无任何装扮图片。</p>') +
+        '<p class="card-note">' + (cur.manual ? '当前为手动选择' : '当前为自动换装') + '</p>' +
+        '<div class="btn-row">' +
+          '<button class="btn" data-queen-import-json>导入图包（.json）</button>' +
+          '<button class="btn ghost" data-queen-import>选文件夹导入</button>' +
+          '<button class="btn ghost" data-queen-export>导出皇后图包</button>' +
+          '<button class="btn ghost" data-outfit-refresh>重新扫描装扮</button>' +
+        '</div>' +
+        '<p class="card-note">手机上选不了文件夹：在电脑端点「导出皇后图包」得到 .json，' +
+        '传到手机后用「导入图包」选中它即可。图只存在本机，不上传。</p>',
       ok: false
     });
   }
@@ -727,7 +829,7 @@
           ((c.poseIndex || 0) + 1) + '/' + c.poses.length + '）"' : '') + '>' +
         (c.video
           ? QZD.portrait.video(c.video, c.name)
-          : QZD.portrait.svg(c.id, c.name, { kind: 'female', img: c.img, model: c.model })) + '</div>' +
+          : QZD.portrait.svg(c.id, c.name, { kind: 'female', img: c.img, model: c.model, small: true })) + '</div>' +
       '<div class="talent-main">' +
         '<div class="talent-name">' + UI.fmt.escape(c.name) + ' ' + personaChip(c) +
           (isQueen ? ' <span class="badge queen">皇后</span>' : '') +
@@ -1041,6 +1143,12 @@
       else UI.toast('当前版本不支持热刷新，请运行 npm run gen:outfits 后刷新页面');
       return;
     }
+    var qImport = e.target.closest('[data-queen-import]');
+    if(qImport){ importQueenPack(); return; }
+    var qImportJson = e.target.closest('[data-queen-import-json]');
+    if(qImportJson){ importQueenPackJSON(); return; }
+    var qExport = e.target.closest('[data-queen-export]');
+    if(qExport){ exportQueenPackJSON(); return; }
     var wear = e.target.closest('[data-wear]');
     if(wear){
       if(!QZD.queen) return;

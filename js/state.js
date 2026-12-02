@@ -353,8 +353,12 @@
        这里直接读清单，不依赖 systems/queen.js，所以测试/桌面老加载顺序也不会丢立绘。 */
     if(obj.queen && QZD.QUEEN_OUTFITS && Array.isArray(QZD.QUEEN_OUTFITS.outfits)){
       var O = QZD.QUEEN_OUTFITS.outfits, chosen = null;
+      /* 12-02 装扮改名：老档里的 01/usual/swim 按别名映射到新雅名 */
+      var want = obj.queen.outfit;
+      var LA = (QZD.config && QZD.config.QUEEN && QZD.config.QUEEN.LEGACY_NAMES) || {};
+      if(want && LA[want]) want = LA[want];
       for(var oi = 0; oi < O.length; oi++){
-        if(O[oi].name === obj.queen.outfit || O[oi].folder === obj.queen.outfit){ chosen = O[oi]; break; }
+        if(O[oi].name === want || O[oi].folder === want){ chosen = O[oi]; break; }
       }
       if(!chosen && O.length) chosen = O[0];
       if(chosen && queen){

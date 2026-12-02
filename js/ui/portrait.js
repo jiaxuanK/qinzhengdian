@@ -66,13 +66,22 @@
      - 静态图：<img class="portrait-img">，加载失败回退占位（onerror 调 imgError）。
      - Live2D：仅当 opts.model 存在时渲染容器，挂载后由名册页 mount 钩子调用 QZD.live2d.mount。
      - 占位：提示"暂无立绘"，并指引放置路径。 */
-  function femaleImage(img, alt){
+  /* 卡片用小图：assets/a8f/x.jpg → assets/th/x.jpg（240→200px，约 1/3 字节）。
+     小图由 scripts/make_thumbs.py 生成；缺失时 imgError 会回退到原图。 */
+  function smallOf(src){
+    var s = String(src || '');
+    return s.indexOf('assets/a8f/') >= 0 ? s.replace('assets/a8f/', 'assets/th/') : s;
+  }
+
+  function femaleImage(img, alt, opts){
     /* 12-01 修复刷新后立绘变占位：
        旧版 loading="lazy" 在快速切页/DOM 重建时会漏加载甚至误触发 onerror，
        一旦 onerror 就把 <img> 永久替换成占位小人（刷新后"图没了"）。
        妃嫔立绘是核心视觉且数量少，改为 eager 立即加载；onerror 先重试一次
-       （去 query 参数 + 换未编码路径），仍失败才回退占位。 */
-    return '<img class="portrait-img" src="' + esc(img) + '" alt="' + esc(alt || '') +
+       （去 query 参数 + 换未编码路径），仍失败才回退占位。
+       12-02：名册卡片改用小图（opts.small），原图路径存在 data-full 里兜底。 */
+    var src = (opts && opts.small) ? smallOf(img) : img;
+    return '<img class="portrait-img" src="' + esc(src) + '" data-full="' + esc(img) + '" alt="' + esc(alt || '') +
       '" loading="eager" decoding="async" data-retry="0" ' +
       'onerror="QZD.portrait.imgError(this)">';
   }
@@ -182,6 +191,14 @@
     if(!el) return;
     var src = el.getAttribute('src') || '';
     var retry = parseInt(el.getAttribute('data-retry') || '0', 10);
+    /* 小图缺失（老部署没生成 assets/th/）：先退回原图，不要直接给占位 */
+    var full = el.getAttribute('data-full') || '';
+    if(full && full !== src){
+      el.setAttribute('data-full', '');
+      el.setAttribute('data-retry', '0');
+      el.src = full;
+      return;
+    }
     /* 12-01 瞬时加载失败先重试一次：刷新/切页时 DOM 重建可能让首加载落空，
        直接换占位会误伤。重试解码一次，仍失败才回退。 */
     if(retry < 1 && src){
@@ -201,11 +218,21 @@
     if(wrap) wrap.innerHTML = femaleProcedural(el.getAttribute('alt') || '', el.getAttribute('alt') || '妃');
   }
 
+  /* 更衣九宫格等「小图 + 占位」场景：先退回原图，仍失败才换成占位文案 */
+  function thumbError(el){
+    if(!el) return;
+    var full = el.getAttribute('data-full') || '';
+    var src = el.getAttribute('src') || '';
+    if(full && full !== src){ el.setAttribute('data-full', ''); el.src = full; return; }
+    var p = el.parentNode;
+    if(p) p.innerHTML = '<span class="outfit-ph">暂无立绘</span>';
+  }
+
   function svg(id, alt, opts){
     opts = opts || {};
     var kind = opts.kind || 'male';        /* male | female | prince */
     if(kind === 'female'){
-      if(opts.img) return femaleImage(opts.img, alt);
+      if(opts.img) return femaleImage(opts.img, alt, opts);
       if(opts.model) return l2dContainer(opts.model, alt);
       return femaleProcedural(id, alt);   /* 无真实立绘时按 id 生成各不相同的脸 */
     }
@@ -272,5 +299,5 @@
       'playsinline preload="metadata" aria-label="' + esc(alt || '') + '"></video>';
   }
 
-  QZD.portrait = { svg: svg, imgError: imgError, video: video };
+  QZD.portrait = { svg: svg, imgError: imgError, video: video, smallOf: smallOf, thumbError: thumbError };
 })();

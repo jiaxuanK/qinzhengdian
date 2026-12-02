@@ -32,6 +32,12 @@
   function find(name){
     var all = outfits();
     for(var i=0;i<all.length;i++) if(all[i].name === name || all[i].folder === name) return all[i];
+    /* 12-02 装扮文件夹改成中文雅名：老存档存的是 01/usual/swim 这类旧名，
+       按别名再找一次，玩家选过的装扮不会被重置成第一套。 */
+    var alias = (qcfg().LEGACY_NAMES || {})[name];
+    if(alias){
+      for(var j=0;j<all.length;j++) if(all[j].name === alias || all[j].folder === alias) return all[j];
+    }
     return null;
   }
 

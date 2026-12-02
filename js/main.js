@@ -99,7 +99,11 @@
     if(picsAllowed && QZD.userpics && QZD.userpics.ensureApplied){
       var applyWhenIdle = function(){
         QZD.userpics.ensureApplied().then(function(r){
-          if(r && r.ok && r.rebound > 0 && QZD.ui && QZD.ui.renderPage) QZD.ui.renderPage();
+          /* 皇后换装清单也是异步生成的（图在本机 IndexedDB）：
+             应用完要补一次重绘，否则名册还停在首屏的内建默认装。 */
+          if(r && r.ok && (r.queen > 0 || r.rebound > 0) && QZD.ui && QZD.ui.renderPage){
+            QZD.ui.renderPage();
+          }
         }).catch(function(){});
       };
       if(window.requestIdleCallback) requestIdleCallback(applyWhenIdle, { timeout: 1200 });

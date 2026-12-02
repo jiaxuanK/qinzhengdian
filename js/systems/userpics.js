@@ -24,6 +24,12 @@
   /* 记住页面最初加载到的公开素材清单，供清档后「解除绑定但保留图包」还原。 */
   var baseAssets = null;
   try{ baseAssets = (window.QZD && QZD.ASSETS) ? JSON.parse(JSON.stringify(QZD.ASSETS)) : null; }catch(e){}
+  /* 皇后换装同理：内建清单（部署包里的默认装）要留底，
+     用户清空图包后要能退回去，否则皇后会一直空白。 */
+  var baseQueenOutfits = null;
+  try{ baseQueenOutfits = (window.QZD && QZD.QUEEN_OUTFITS)
+    ? JSON.parse(JSON.stringify(QZD.QUEEN_OUTFITS)) : null; }catch(e){}
+  var QUEEN_PREFIX = '皇后/';
   /* 启动不再同步等 IndexedDB；首次空闲时按本浏览器图包生成一次清单。
      图包变更（导入/清除/压缩/解绑）后必须失效，下次再读最新 DB。 */
   var appliedPromise = null;
@@ -91,15 +97,19 @@
     return file.name || '';
   }
 
-  /* 分组：特殊/<子>/NN.jpg 或 <妃子folder>/NN.jpg 或顶层散图 */
-  function groupOf(rel){
-    var parts = rel.split('/').filter(Boolean);
-    if(parts.length >= 2){
-      if(parts[0] === '特殊') return '特殊/' + parts[1];
-      return parts[0];                       /* 妃子文件夹 */
-    }
-    return '__pool__';                        /* 顶层散图 → 普通池 */
+/* 分组：特殊/<子>/NN.jpg 或 皇后/<装扮>/NN.jpg 或 <妃子folder>/NN.jpg 或顶层散图 */
+function groupOf(rel){
+  var parts = rel.split('/').filter(Boolean);
+  if(parts.length >= 2){
+    if(parts[0] === '特殊') return '特殊/' + parts[1];
+    /* 皇后换装：皇后/<装扮名>/NN.jpg → 独立通道，绝不进妃子池 */
+    if(parts[0] === '皇后') return QUEEN_PREFIX + parts[1];
+    return parts[0];                       /* 妃子文件夹 */
   }
+  return '__pool__';                        /* 顶层散图 → 普通池 */
+}
+/* 是否为皇后换装组 */
+function isQueenGroup(g){ return String(g || '').indexOf(QUEEN_PREFIX) === 0; }
 
   /* 从 FileList 导入：图片先在本机压缩，再存 IDB（不读文本，省内存） */
   function importFiles(fileList){
@@ -188,17 +198,35 @@
       var rows = res[0], notes = res[1] || {};
       var grouped = {};
       var pool = [];
+      /* pool 的稳定标识：blob 地址每次刷新都变，不能用来认图。
+         用「文件所属分组 + 文件名」当 key，存进妃子的 picKey，下次刷新还能认回同一张。 */
+      var poolKeys = [];
+      /* 皇后换装通道：皇后/<装扮名>/ → 一个装扮（与 QUEEN_OUTFITS 同构） */
+      var qmap = {}, queenList = [];
       rows.forEach(function(r){
         var u = urlOf(r);
-        if(r.group === '__pool__'){ pool.push(u); return; }
-        (grouped[r.group] = grouped[r.group] || { folder:r.group, name:r.group, poses:[], vids:[] })
-          [r.isImg ? 'poses' : 'vids'].push(u);
+        /* r.key 是入库时生成的稳定标识（分组|文件名|序号|时间），重开浏览器也不变 */
+        var k = 'r:' + (r.key || (r.group + '|' + r.name));
+        if(r.group === '__pool__'){ pool.push(u); poolKeys.push(k); return; }
+        if(isQueenGroup(r.group)){
+          var qn = r.group.slice(QUEEN_PREFIX.length);
+          var q = qmap[qn];
+          if(!q){ q = qmap[qn] = { name:qn, folder:qn, poses:[], cover:'' }; queenList.push(q); }
+          if(r.isImg){ q.poses.push(u); if(!q.cover) q.cover = u; }
+          return;
+        }
+        var g = (grouped[r.group] = grouped[r.group] ||
+                 { folder:r.group, name:r.group, poses:[], vids:[], keys:[] });
+        if(r.isImg){ g.poses.push(u); g.keys.push(k); }
+        else g.vids.push(u);
       });
       var rare = [], uncommon = [], special = [];
       /* 本机图包的文件夹也常是 01 / 02 / 新建文件夹 这类代号。
          和磁盘清单走同一套雅名解析，避免选秀抽到「01」这种文件夹名。
          folder 不动（存档 rareKey 靠它认人），只改显示名。 */
-      var folderKeys = Object.keys(grouped).filter(function(k){ return k.indexOf('特殊/') !== 0; });
+      var folderKeys = Object.keys(grouped).filter(function(k){
+        return k.indexOf('特殊/') !== 0 && !isQueenGroup(k);
+      });
       var AN = (typeof QZD !== 'undefined' && QZD.assetNames) ? QZD.assetNames : null;
       var nameMap = (AN && AN.assignNames) ? AN.assignNames(folderKeys) : {};
       Object.keys(grouped).forEach(function(k){
@@ -214,17 +242,32 @@
         }else if(n >= UNCOMMON_MIN){
           uncommon.push(entry);
         }else{
-          pool.push.apply(pool, g.poses);
+          for(var pi = 0; pi < g.poses.length; pi++){
+            pool.push(g.poses[pi]);
+            poolKeys.push(g.keys[pi]);
+          }
         }
       });
       return {
-        emperor: [], rare: rare, uncommon: uncommon, pool: pool, special: special
+        emperor: [], rare: rare, uncommon: uncommon, pool: pool, special: special,
+        poolKeys: poolKeys, queen: queenList
       };
     });
   }
 
   function count(){
     return list().then(function(rows){ return rows.length; });
+  }
+
+  /* 本机图包里有哪些皇后装扮（供更衣弹窗判断「要不要引导导入」） */
+  function queenPack(){
+    return list().then(function(rows){
+      var set = {};
+      (rows || []).forEach(function(r){
+        if(isQueenGroup(r.group)) set[r.group.slice(QUEEN_PREFIX.length)] = 1;
+      });
+      return Object.keys(set);
+    }).catch(function(){ return []; });
   }
 
   function clear(){
@@ -270,23 +313,41 @@
     });
   }
 
-  /* 导出备份：{v,at,pics:[{group,name,isImg,type,data(base64)}]} */
-  function exportPack(){
+  /* 导出备份：{v,kind,at,pics:[{group,name,isImg,type,data(base64)}]}
+     only:'queen' → 只导皇后换装（手机端导入用；iOS 选不了文件夹，只能选单个文件）。
+     串行处理：几十张图同时 base64 会把主线程堵死，手机尤其明显。 */
+  function exportPack(opts){
+    opts = opts || {};
+    var onlyQueen = opts.only === 'queen';
+    var onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : null;
     return Promise.all([list(), groupNotes()]).then(function(res){
       var rows = res[0], notes = res[1] || {};
-      var tasks = rows.map(function(r){
-        var known = r.type || (r.isImg ? guessType(r.name) : 'video/mp4');
-        return normalizeBlob(r.blob, r.name, !!r.isImg, known).then(function(out){
-          return blobToB64(out.blob).then(function(b64){
-            return { group:r.group, name:r.name, isImg:r.isImg, type:out.type, order:r.order, data:b64 };
+      if(onlyQueen) rows = rows.filter(function(r){ return isQueenGroup(r.group); });
+      var pics = [];
+      var chain = Promise.resolve();
+      rows.forEach(function(r, i){
+        chain = chain.then(function(){
+          var known = r.type || (r.isImg ? guessType(r.name) : 'video/mp4');
+          return normalizeBlob(r.blob, r.name, !!r.isImg, known).then(function(out){
+            return blobToB64(out.blob).then(function(b64){
+              pics.push({ group:r.group, name:r.name, isImg:r.isImg, type:out.type,
+                          order:r.order, data:b64 });
+              if(onProgress) onProgress(i + 1, rows.length);
+            });
           });
         });
       });
-      return Promise.all(tasks).then(function(pics){
-        var noteList = Object.keys(notes).map(function(g){ return { group:g, text:notes[g] }; });
-        return { v:2, at:Date.now(), pics:pics, notes:noteList };
+      return chain.then(function(){
+        var noteList = Object.keys(notes)
+          .filter(function(g){ return !onlyQueen || isQueenGroup(g); })
+          .map(function(g){ return { group:g, text:notes[g] }; });
+        return { v:2, kind: onlyQueen ? 'queen' : 'all', at:Date.now(), pics:pics, notes:noteList };
       });
     });
+  }
+  /* 只导皇后换装：电脑上导出 → 传到手机 → 手机「导入图包」选这个 .json */
+  function exportQueenPack(onProgress){
+    return exportPack({ only:'queen', onProgress:onProgress });
   }
   function blobToB64(blob){
     return new Promise(function(res, rej){
@@ -306,18 +367,41 @@
     return new Blob([arr], { type: type || 'application/octet-stream' });
   }
 
-  /* 从备份包（对象或 JSON 文本）恢复 */
+  /* 清掉本机皇后换装（导入新图包前先替换）。
+     不先清的话，同一个装扮名会被合并，第二次导入就把图叠成两倍。 */
+  function clearQueen(){
+    return openDB().then(function(db){
+      if(!db) return { ok:false, error:'浏览器不支持本地存储' };
+      return reqP(tx(db, 'readonly').getAll()).then(function(rows){
+        var victims = (rows || []).filter(function(r){ return isQueenGroup(r.group); });
+        if(!victims.length) return { ok:true, removed:0 };
+        var store = tx(db, 'readwrite');
+        return Promise.all(victims.map(function(r){ return reqP(store.delete(r.key)); }))
+          .then(function(){
+            clearUrls();
+            invalidateApplied();
+            return { ok:true, removed:victims.length };
+          });
+      });
+    });
+  }
+
+  /* 从备份包（对象或 JSON 文本）恢复。
+     kind==='queen' 的包按「替换」处理：先清掉本机现有皇后装扮再写入。 */
   function importPack(pack){
     var obj = (typeof pack === 'string') ? JSON.parse(pack) : pack;
     if(!obj || !Array.isArray(obj.pics)) return Promise.resolve({ ok:false, error:'备份包格式不对' });
-    return openDB().then(function(db){
+    var queenOnly = obj.kind === 'queen';
+    return (queenOnly ? clearQueen() : Promise.resolve(null)).then(function(){
+      return openDB();
+    }).then(function(db){
       if(!db) return { ok:false, error:'浏览器不支持本地存储' };
       var store = tx(db, 'readwrite');
       var n = 0;
       var tasks = obj.pics.map(function(p, i){
         var type = p.type || (p.isImg ? guessType(p.name) : 'video/mp4');
         var blob = b64ToBlob(p.data, type);
-        var rec = { key:'backup|'+p.group+'|'+(p.name||i)+'|'+Date.now(),
+        var rec = { key:'backup|'+p.group+'|'+(p.name||'')+'|'+i+'|'+Date.now(),
           group:p.group, name:p.name||('img'+i), isImg:!!p.isImg, blob:blob, type:type,
           order:p.order||i, at:Date.now() };
         return reqP(store.put(rec)).then(function(){ n++; });
@@ -439,6 +523,11 @@
     QZD.ASSETS = baseAssets
       ? JSON.parse(JSON.stringify(baseAssets))
       : { emperor:[], rare:[], uncommon:[], pool:[], special:[] };
+    /* 皇后也退回内建装扮：blob 地址马上要被 revoke，不还原就是一张死图 */
+    if(baseQueenOutfits) QZD.QUEEN_OUTFITS = JSON.parse(JSON.stringify(baseQueenOutfits));
+    try{
+      if(QZD.queen && QZD.queen.refreshPortrait) QZD.queen.refreshPortrait();
+    }catch(e){}
     if(QZD.state && QZD.state.settings) QZD.state.settings.userpicsEnabled = false;
     clearUrls();
     invalidateApplied();
@@ -476,6 +565,7 @@
          稀世/稀有妃子靠 rareKey 重绑，普通妃子却没有——这正是「普通妃子老是
          变程序化头像」的根因。这里给它们从新 pool 稳定重分配一张。 */
       var pool = (m.pool || []).slice();
+      var poolKeys = (m.poolKeys || []).slice();
       function hashIdx(id, n){
         var h = 0, s = String(id || '');
         for(var i=0;i<s.length;i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
@@ -501,12 +591,23 @@
           rebound++;
           return;
         }
-        /* 无 rareKey（普通妃子）或图包里找不到对应条目：从 pool 稳定重分配 */
+        /* 无 rareKey（普通妃子）或图包里找不到对应条目：从 pool 稳定重分配。
+           优先认回上次分到的那张（c.picKey），只有图被删了才重新按 id 取模，
+           这样增删别的图不会把已有妃子的立绘顺移。 */
         if(pool.length){
-          var idx = hashIdx(c.id, pool.length);
-          /* 撞图则往后找一张没被占用的 */
-          for(var t=0; t<pool.length && usedPool[pool[idx]]; t++) idx = (idx + 1) % pool.length;
+          var idx = -1;
+          if(c.picKey){
+            for(var pk = 0; pk < poolKeys.length; pk++){
+              if(poolKeys[pk] === c.picKey && !usedPool[pool[pk]]){ idx = pk; break; }
+            }
+          }
+          if(idx < 0){
+            idx = hashIdx(c.id, pool.length);
+            /* 撞图则往后找一张没被占用的 */
+            for(var t=0; t<pool.length && usedPool[pool[idx]]; t++) idx = (idx + 1) % pool.length;
+          }
           usedPool[pool[idx]] = true;
+          c.picKey = poolKeys[idx] || '';
           c.img = pool[idx];
           c.poses = [pool[idx]];
           c.poseIndex = 0;
@@ -529,6 +630,24 @@
           c.img = pool[ci]; c.poses = [pool[ci]];
         }
       });
+      /* 皇后换装：本机图包里有「皇后/<装扮>/」就整套替换内建清单，
+         没上传则还原内建默认装 —— 保证皇后任何情况下都有衣服穿、不会空白。 */
+      var queenN = 0;
+      if((m.queen || []).length){
+        queenN = m.queen.length;
+        QZD.QUEEN_OUTFITS = {
+          root: (baseQueenOutfits && baseQueenOutfits.root) || 'assets/images/皇后',
+          outfits: m.queen.map(function(o){
+            return {
+              name: o.name, folder: o.folder,
+              images: (o.poses || []).slice(),
+              cover: o.cover || (o.poses && o.poses[0]) || ''
+            };
+          })
+        };
+      }else if(baseQueenOutfits){
+        QZD.QUEEN_OUTFITS = JSON.parse(JSON.stringify(baseQueenOutfits));
+      }
       /* 皇后若已被旧版误换过图，这里按换装清单复原一次（无损：装扮未变） */
       try{
         if(QZD.queen && QZD.queen.refreshPortrait) QZD.queen.refreshPortrait();
@@ -537,7 +656,7 @@
       if(QZD.state && m.emperor && m.emperor.length) QZD.state.emperorPortrait = m.emperor[0];
       /* 不落盘 blob: 地址：它只在本次页面有效，state.js 保存时也会剥离。 */
       return { ok:true, rare:(m.rare||[]).length, special:(m.special||[]).length,
-               pool:(m.pool||[]).length, rebound:rebound };
+               pool:(m.pool||[]).length, queen:queenN, rebound:rebound };
     });
     return appliedPromise;
   }
@@ -549,7 +668,17 @@
     if(QZD.state && QZD.state.settings && QZD.state.settings.userpicsEnabled === false)
       return Promise.resolve({ ok:false, skipped:true });
     appliedPromise = count().then(function(n){
-      if(!n) return { ok:false, empty:true };
+      if(!n){
+        /* 图包为空（从没导过 / 刚清空）：皇后退回内建默认装。
+           不退回的话，上一轮生成的 blob 地址已被 revoke，皇后会变成死图。 */
+        if(baseQueenOutfits){
+          QZD.QUEEN_OUTFITS = JSON.parse(JSON.stringify(baseQueenOutfits));
+          try{
+            if(QZD.queen && QZD.queen.refreshPortrait) QZD.queen.refreshPortrait();
+          }catch(e){}
+        }
+        return { ok:false, empty:true };
+      }
       return applyToGame();
     }).catch(function(){ return { ok:false }; });
     return appliedPromise;
@@ -557,10 +686,12 @@
 
   QZD.userpics = {
     importFiles: importFiles, importPack: importPack, exportPack: exportPack,
+    exportQueenPack: exportQueenPack, clearQueen: clearQueen,
     list: list, count: count, clear: clear, recompress: recompress, toManifest: toManifest,
     groupNotes: groupNotes, setNote: setNote,
     applyToGame: applyToGame, ensureApplied: ensureApplied, unbindFromGame: unbindFromGame,
     urlOf: urlOf, clearUrls: clearUrls, relOf: relOf, groupOf: groupOf,
+    isQueenGroup: isQueenGroup, QUEEN_PREFIX: QUEEN_PREFIX, queenPack: queenPack,
     IMG_RE: IMG_RE, VID_RE: VID_RE,
     MAX_IMG_EDGE: MAX_IMG_EDGE, IMG_QUALITY: IMG_QUALITY,
     compressImageBlob: compressImageBlob
