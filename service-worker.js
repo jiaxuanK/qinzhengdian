@@ -1,58 +1,17 @@
 /* ============================================================
    Service Worker · 勤政殿 PWA
-   策略：预缓存关键文件 + cache-first 静态资源 + network-first 存档 API
+   策略：预缓存外壳 + cache-first 静态资源 + network-first 导航
    版本号每次改 SW 时递增，浏览器会自动更新。
    ============================================================ */
-var CACHE_NAME = 'qzd-20261202-1431';   /* 12-02 一起练/专属色/普通妃子立绘修复，换版本清旧缓存 */
+var CACHE_NAME = 'qzd-20261202-1512';   /* 12-02 加载优化：JS/CSS 回到 cache-first，URL 按内容哈希 */
 
 /* 预缓存：首次安装就拉进缓存的核心文件 */
 var PRECACHE_URLS = [
   './',
   './index.html',
   './manifest.json',
-  './js/state.js',
-  './js/config.js',
-  './js/systems/idea.js',
-  './js/systems/goals.js',
-  './js/systems/memorials.js',
-  './js/systems/meetings.js',
-  './js/systems/thesis.js',
-  './js/systems/link.js',
-  './js/systems/archive.js',
-  './js/systems/checkin.js',
-  './js/systems/quicklinks.js',
-  './js/systems/study.js',
-  './js/systems/resources.js',
-  './js/systems/harem.js',
-  './js/systems/story.js',
-  './js/systems/emperor_story.js',
-  './js/systems/dynasty.js',
-  './js/systems/conquest.js',
-  './js/systems/morning.js',
-  './js/systems/life.js',
-  './js/ui/render.js',
-  './js/ui/scenes.js',
-  './js/ui/portrait.js',
-  './js/ui/live2d.js',
-  './js/ui/pomodoro.js',
-  './js/ui/beat.js',
-  './js/ui/ambience.js',
-  './js/ui/realm-map.js',
-  './js/ui/heatmap.js',
-  './js/ui/assets-refresh.js',
-  './js/ui/pages/overview.js',
-  './js/ui/pages/memorials.js',
-  './js/ui/pages/goals.js',
-  './js/ui/pages/thesis.js',
-  './js/ui/pages/meetings.js',
-  './js/ui/pages/library.js',
-  './js/ui/pages/chronos.js',
-  './js/ui/pages/logs.js',
-  './js/ui/pages/settings.js',
-  './css/base.css',
-  './css/pages.css',
-  './css/layout.css',
-  './css/scenes.css',
+  /* 12-02：JS/CSS 不再预缓存。它们的 URL 带内容哈希，首次在线加载即写入缓存；
+     预缓存无版本号会与运行时 URL 不一致，导致同批文件下载两遍。 */
   './assets/pwa/icon-192.png',
   './assets/pwa/icon-512.png',
   './assets/icon.ico',
@@ -115,20 +74,22 @@ self.addEventListener('fetch', function(event){
     return;
   }
 
-  /* 12-01 23:56 改：JS/CSS 改 network-first——之前 cache-first 导致每次改代码
-     用户都得 Ctrl+F5 才生效（这一晚反复踩坑），还逼得 index.html 给每个资源加版本号。
-     图片等静态资源仍 cache-first（大图重复拉浪费流量）。 */
+  /* 12-02 改回 cache-first。根因不是 cache-first，而是 URL 不带版本：
+     改了代码但 URL 不变，浏览器/旧 SW 命中旧缓存。现在 sync_web.js 按文件内容
+     计算 ?v= 哈希，内容变了 URL 才变；同版本重复访问直接命中缓存，
+     不再让 94 个脚本每次全量重下。 */
   var path = url.pathname || '';
   if(/\.(js|css)(\?|$)/i.test(path)){
     event.respondWith(
-      fetch(req).then(function(res){
-        if(res && res.status === 200){
-          var copy = res.clone();
-          caches.open(CACHE_NAME).then(function(c){ c.put(req, copy); });
-        }
-        return res;
-      }).catch(function(){
-        return caches.match(req).then(function(r){ return r || Response.error(); });
+      caches.match(req).then(function(cached){
+        if(cached) return cached;
+        return fetch(req).then(function(res){
+          if(res && res.status === 200){
+            var copy = res.clone();
+            caches.open(CACHE_NAME).then(function(c){ c.put(req, copy); });
+          }
+          return res;
+        }).catch(function(){ return Response.error(); });
       })
     );
     return;
