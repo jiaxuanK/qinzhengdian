@@ -636,6 +636,11 @@
     var costQin = QZD.harem.summonCostOf(c, { costMult: 2 });   /* 侍寝价（残留展示计算） */
     var jin = QZD.state.resources.qinZheng;
     var title = QZD.harem.rankTitle(c);
+    /* 12-02 皇后立绘只认换装清单：万一被旧逻辑改空，画之前先按清单补一次，
+       绝不让程序化 SVG 或别人的照片顶上去（refreshPortrait 是幂等的）。 */
+    if(c.isQueen && (!c.img || !c.poses || !c.poses.length) && QZD.queen && QZD.queen.refreshPortrait){
+      try { QZD.queen.refreshPortrait(); } catch(e){}
+    }
     /* 11-19 质子妃：暂不可召幸，改显迎回按钮（名额+成本双门槛；够条件才可点） */
     var isHostage = !!(QZD.regime && QZD.regime.isHostage && QZD.regime.isHostage(c.id));
     var isQueen = !!c.isQueen;

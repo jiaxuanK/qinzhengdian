@@ -483,6 +483,10 @@
       }
       var usedPool = {};   /* 普通妃子之间尽量不撞图 */
       consorts.forEach(function(c){
+        /* 皇后立绘只认 QUEEN_OUTFITS（换装通道），不能进 pool 分配：
+           她既没有 rareKey，也不属于玩家图包，一旦落到 pool 分支就会被
+           换上一张普通妃子的照片，而且会把 poses 压成单张。 */
+        if(!c || c.isQueen) return;
         var e = entryFor(c);
         /* 旧档里若名字还是文件夹号（01 / 新建文件夹…），顺手回流成雅名；
            玩家自己改过的名字不动。视频-only 条目没有 poses 也要改名。 */
@@ -525,6 +529,10 @@
           c.img = pool[ci]; c.poses = [pool[ci]];
         }
       });
+      /* 皇后若已被旧版误换过图，这里按换装清单复原一次（无损：装扮未变） */
+      try{
+        if(QZD.queen && QZD.queen.refreshPortrait) QZD.queen.refreshPortrait();
+      }catch(e){}
       /* 皇帝立绘：若有导入的 emperor 组则替换 */
       if(QZD.state && m.emperor && m.emperor.length) QZD.state.emperorPortrait = m.emperor[0];
       /* 不落盘 blob: 地址：它只在本次页面有效，state.js 保存时也会剥离。 */

@@ -18,19 +18,35 @@
   /* 底图可用性：支持 jpg/png 双格式，模块加载时探测一次，缓存 */
   var baseReady = false;
   var basePath = '';
+  /* 底图是异步探到的：若首屏渲染早于图片加载完成，会先画示意底图。
+     加载成功后若营造页还在屏上，补一次重绘，避免「一直是纯 SVG」。 */
+  var repaintOnce = false, probing = false;
+  function repaintIfOnScreen(){
+    if(repaintOnce) return;
+    try{
+      if(typeof document === 'undefined' || !document.querySelector) return;
+      if(!document.querySelector('.wm-card')) return;   /* 不在营造页：下次进页自然就是对的 */
+      var ae = document.activeElement;
+      if(ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName || '')) return;
+      repaintOnce = true;
+      if(Q.ui && Q.ui.renderPage) Q.ui.renderPage();
+    }catch(e){}
+  }
   function probeBase(){
     if(typeof Image === 'undefined') return;
+    if(probing) return;
+    probing = true;
     var tried = 0;
     function trySrc(src){
       var im = new Image();
-      im.onload = function(){ baseReady = true; basePath = src; };
+      im.onload = function(){ baseReady = true; basePath = src; probing = false; repaintIfOnScreen(); };
       im.onerror = function(){
         tried++;
         /* jpg 失败试 png，反之亦然 */
         var alt = /\.jpg$/i.test(src) ? src.replace(/\.jpg$/i, '.png')
                 : /\.png$/i.test(src) ? src.replace(/\.png$/i, '.jpg') : '';
         if(alt && tried < 2) trySrc(alt);
-        else { baseReady = false; basePath = ''; }
+        else { baseReady = false; basePath = ''; probing = false; }
       };
       im.src = src;
     }
@@ -111,6 +127,7 @@
   function render(){
     var M = mapCfg();
     if(!M.ENABLED) return '';
+    if(!baseReady && !probing) probeBase();   /* 首次没探到（网络慢/瞬时失败）就在渲染时补探 */
     var items = W.ITEMS || [];
     var nodes = items.map(nodeOf).join('');
     var dim = (M.VIEW || '0 0 1080 608').split(' ');

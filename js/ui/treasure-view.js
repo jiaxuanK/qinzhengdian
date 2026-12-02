@@ -16,11 +16,29 @@
   function money(){ return (Q.state && Q.state.resources && Q.state.resources.jinQian) || 0; }
 
   var baseReady = false, basePath = '';
+  /* 同营造地图：底图异步探到，首屏可能先画空底；加载完成后补一次重绘。 */
+  var repaintOnce = false, probing = false;
+  function repaintIfOnScreen(){
+    if(repaintOnce) return;
+    try{
+      if(typeof document === 'undefined' || !document.querySelector) return;
+      if(!document.querySelector('.tg-card, .treasure-shelf, [data-treasure-view]')) return;
+      var ae = document.activeElement;
+      if(ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName || '')) return;
+      repaintOnce = true;
+      if(Q.ui && Q.ui.renderPage) Q.ui.renderPage();
+    }catch(e){}
+  }
   function probeBase(){
     if(typeof Image === 'undefined') return;
+    if(probing) return;
+    probing = true;
     var im = new Image();
-    im.onload = function(){ baseReady = true; basePath = cfg().BASE || 'assets/works/treasure.jpg'; };
-    im.onerror = function(){ baseReady = false; basePath = ''; };
+    im.onload = function(){
+      baseReady = true; basePath = cfg().BASE || 'assets/works/treasure.jpg';
+      probing = false; repaintIfOnScreen();
+    };
+    im.onerror = function(){ baseReady = false; basePath = ''; probing = false; };
     im.src = cfg().BASE || 'assets/works/treasure.jpg';
   }
 
@@ -51,6 +69,7 @@
   function render(){
     var V = cfg();
     if(!V.ENABLED) return '';
+    if(!baseReady && !probing) probeBase();
     var items = Q.treasury.list();
     var cells = items.map(cellOf).join('');
     var dim = (V.VIEW || '0 0 1080 1080').split(' ');
