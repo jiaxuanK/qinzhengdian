@@ -72,6 +72,17 @@
     return '';
   }
 
+  /* 存储被禁时的具体建议：内嵌浏览器 / iOS Safari / 其它，各给一句能照做的。 */
+  function storageHint(){
+    var ua = '';
+    try { ua = navigator.userAgent || ''; } catch(e){}
+    if(/MicroMessenger|QQ\/|Weibo|DingTalk|Feishu|Lark|WorkBuddy|AlipayClient/i.test(ua))
+      return '当前是应用内置浏览器。点右上角「…」→「在浏览器打开」，用 Safari / Chrome 进殿即可保存。';
+    if(/iPhone|iPad|iPod/i.test(ua))
+      return '请用 Safari 普通标签页打开（不要用无痕浏览），并确认 设置 → Safari → 高级 → 网站数据 未被关闭。';
+    return '请关闭无痕 / 隐私模式，或允许本站使用网站数据后再进殿。';
+  }
+
   /* ---------- 页头：标题 + 存储告警（帝王面板已固定，由 buildTopbar 管理） ---------- */
   UI.refreshHeader = function(){
     var title = document.getElementById('page-title');
@@ -81,6 +92,10 @@
       var canSave = QZD.stateIO.persistent ? QZD.stateIO.persistent() :
         (QZD.stateIO.backend() === 'local');
       warn.classList.toggle('show', !canSave);
+      if(!canSave){
+        var hint = document.getElementById('storage-hint');
+        if(hint && !hint.textContent) hint.textContent = storageHint();
+      }
     }
   };
 

@@ -860,6 +860,42 @@
     }catch(e){ clearTimeout(timer); finish(null); }
   }
 
+  /* 第三层兜底：Cache Storage。
+     部分 iOS Safari / 内嵌 WebView 会同时禁掉 localStorage 与 IndexedDB，
+     但 Cache API 仍然可用。存一份存档副本，读档按 IDB → Cache 顺序回读。 */
+  var CACHE_NAME = 'qzd-save-cache';
+  var CACHE_URL = '/__qzd_save__';
+  var cacheOk = false;
+
+  function hasCaches(){
+    try{ return typeof caches !== 'undefined' && caches && typeof caches.open === 'function'; }
+    catch(e){ return false; }
+  }
+
+  function cacheWrite(str){
+    if(!hasCaches()) return;
+    try{
+      caches.open(CACHE_NAME).then(function(c){
+        return c.put(CACHE_URL,
+          new Response(str, { headers: { 'content-type': 'application/json' } }));
+      }).then(function(){ cacheOk = true; }).catch(function(){});
+    }catch(e){}
+  }
+
+  function cacheRead(cb){
+    var done = false;
+    function finish(v){ if(done) return; done = true; cb(v || null); }
+    if(!hasCaches()){ finish(null); return; }
+    var timer = setTimeout(function(){ finish(null); }, 2000);
+    try{
+      caches.open(CACHE_NAME)
+        .then(function(c){ return c.match(CACHE_URL); })
+        .then(function(r){ return r ? r.text() : null; })
+        .then(function(t){ clearTimeout(timer); if(t) cacheOk = true; finish(t); })
+        .catch(function(){ clearTimeout(timer); finish(null); });
+    }catch(e){ clearTimeout(timer); finish(null); }
+  }
+
   function readRaw(){
     try{
       return backend === 'local' ? localStorage.getItem(SAVE_KEY) : (memory[SAVE_KEY] || null);
@@ -872,14 +908,16 @@
     try{
       if(backend === 'local') localStorage.setItem(SAVE_KEY, str);
       else memory[SAVE_KEY] = str;
-      /* 同步写 localStorage，同时异步镜像到 IndexedDB（不阻塞主线程）*/
+      /* 同步写 localStorage，同时异步镜像到 IndexedDB / Cache（不阻塞主线程）*/
       idbWrite(str);
+      cacheWrite(str);
       return true;
     }catch(e){
       /* localStorage 爆 5MB 时的兜底 */
       memory[SAVE_KEY] = str;
       backend = 'memory';
       idbWrite(str);
+      cacheWrite(str);
       return true;
     }
   }
@@ -1024,15 +1062,18 @@
       return backend === 'local';
     },
     backend: function(){ return backend; },
-    /* 存储是否真正可持久化：localStorage 可用，或 IndexedDB 镜像可用 */
-    persistent: function(){ return backend === 'local' || idbOk; },
+    /* 存储是否真正可持久化：localStorage / IndexedDB / Cache 任一可用即可 */
+    persistent: function(){ return backend === 'local' || idbOk || cacheOk; },
     /* localStorage 被禁时的异步预载：IDB 有档则写进 memory，随后 load() 正常读。
-       回调一定执行（成功/失败/超时），不阻塞启动流程。 */
+       IDB 也不可用时再试 Cache。回调一定执行（成功/失败/超时），不阻塞启动流程。 */
     hydrate: function(cb){
       if(backend === 'local'){ cb(); return; }
       idbRead(function(str){
-        if(str) memory[SAVE_KEY] = str;
-        cb();
+        if(str){ memory[SAVE_KEY] = str; cb(); return; }
+        cacheRead(function(str2){
+          if(str2) memory[SAVE_KEY] = str2;
+          cb();
+        });
       });
     },
     createState: createState,

@@ -3,7 +3,7 @@
    策略：预缓存外壳 + cache-first 静态资源 + network-first 导航
    版本号每次改 SW 时递增，浏览器会自动更新。
    ============================================================ */
-var CACHE_NAME = 'qzd-20261202-1927';   /* 12-02 加载优化：JS/CSS 回到 cache-first，URL 按内容哈希 */
+var CACHE_NAME = 'qzd-20261202-1959';   /* 12-02 加载优化：JS/CSS 回到 cache-first，URL 按内容哈希 */
 
 /* 预缓存：首次安装就拉进缓存的核心文件 */
 var PRECACHE_URLS = [
