@@ -94,17 +94,24 @@
 
     /* ---------- M2 征伐 ---------- */
 
-    /* 上阵名臣带来的战力加成 */
+    /* 11-29 名臣今日有效值：当日国势权重作用于 war/gov，让三席有取舍。
+       effective 不存在（旧桩/旧档）时回退基础三维，保证兼容。 */
+    ministerEffective: function(m){
+      if(QZD.ministers && QZD.ministers.effective) return QZD.ministers.effective(m);
+      return { war:m.war || 0, gov:m.gov || 0, lit:m.lit || 0 };
+    },
+
+    /* 上阵名臣带来的战力加成（按今日有效用兵） */
     ministerWarBonus: function(){
       var sum = 0;
-      fieldedMinisters().forEach(function(m){ sum += (m.war || 0); });
+      fieldedMinisters().forEach(function(m){ sum += (this.ministerEffective(m).war || 0); }, this);
       return sum * M.WAR_PER_POINT;
     },
 
-    /* 上阵名臣带来的贡赋倍率（1 为无加成，叠乘营造加成） */
+    /* 上阵名臣带来的贡赋倍率（按今日有效理政，叠乘营造加成） */
     tributeMultiplier: function(){
       var sum = 0;
-      fieldedMinisters().forEach(function(m){ sum += (m.gov || 0); });
+      fieldedMinisters().forEach(function(m){ sum += (this.ministerEffective(m).gov || 0); }, this);
       return (1 + sum * M.GOV_PER_POINT) *
         (1 + this.worksTributeBonus());
     },

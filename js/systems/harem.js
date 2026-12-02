@@ -87,7 +87,13 @@
     if(!c) return { ok:false, error:'妃嫔不存在' };
     var F = QZD.config.FAVOR, D = QZD.config.DOTE;
     var fg = Math.max(0, Math.round((favor || 0) * personalityCoef(c.personality)));
-    fg += QZD.bloodTalent ? QZD.bloodTalent.companionFavorBonus(c) : 0;
+    /* 12-02 陪伴天赋：羽人/山鬼入账写起居注 */
+    var cf = QZD.bloodTalent && QZD.bloodTalent.companionFavorDetail ?
+      QZD.bloodTalent.companionFavorDetail(c) : [];
+    cf.forEach(function(x){
+      fg += x.value;
+      if(QZD.bloodTalent.announce) QZD.bloodTalent.announce(x.name + '之惠 · ' + c.name + ' 喜爱 +' + x.value);
+    });
     var dg = Math.max(0, Math.round(dote || 0));
     c.favor = Math.max(0, Math.min(favorMaxOf(c), (c.favor || 0) + fg));
     c.dote = Math.max(0, Math.min(doteMaxOf(c), (c.dote || 0) + dg));
@@ -837,7 +843,10 @@
     var coef = personalityCoef(c.personality);
     var favorGain = isSleep ? Math.round(F.PER_SUMMON * coef) : Math.round((mode.favor || 0) * coef);
     var doteGain  = isSleep ? D.PER_SUMMON : (mode.dote || 0);
-    doteGain += QZD.bloodTalent ? QZD.bloodTalent.summonDoteBonus(c) : 0;
+    /* 12-02 九尾天赋：入账时写起居注，来源可见 */
+    var tb = QZD.bloodTalent ? QZD.bloodTalent.summonDoteBonus(c) : 0;
+    doteGain += tb;
+    if(tb > 0 && QZD.bloodTalent.announce) QZD.bloodTalent.announce('九尾之惠 · ' + c.name + ' 宠爱 +' + tb);
     c.favor = Math.max(0, Math.min(favorMaxOf(c), (c.favor || 0) + favorGain));
     c.dote = Math.max(0, Math.min(doteMaxOf(c), (c.dote || 0) + doteGain));
 

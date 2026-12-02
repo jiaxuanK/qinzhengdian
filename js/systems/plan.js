@@ -26,7 +26,10 @@
   }
   function weekKey(){ return ds(mondayOf(new Date())); }
 
-  /* 跨周自动换页：清空本周目标；若上周预留了「下周三事」则自动接上 */
+  /* 12-02 A3 三事滚存：换周时未完成的三事带入本周并标「顺延」，
+     最多 2 条（上限防负债感），顺延超过 2 周的自动放弃。
+     若上周预留了「下周三事」则优先用它。 */
+  var CARRY_MAX = 2, CARRY_WEEKS_MAX = 2;
   function ensureWeek(){
     var p = P(), wk = weekKey();
     if(p.weekKey !== wk){
@@ -37,7 +40,18 @@
         });
         p.nextGoals = [];
       }else{
-        p.goals = [];
+        /* 从旧目标里挑未完成的，带 rolled 周数；超上限丢弃 */
+        var carry = (p.goals || []).filter(function(g){
+          return g && !g.done && g.text;
+        }).slice(0, CARRY_MAX).map(function(g){
+          var weeks = (g.rolledWeeks || 0) + 1;
+          return {
+            id: 'wg' + Date.now().toString(36) + Math.random().toString(36).slice(2,5),
+            text: String(g.text).slice(0, 60),
+            done: false, rolled: true, rolledWeeks: weeks, from: g.id
+          };
+        }).filter(function(g){ return g.rolledWeeks <= CARRY_WEEKS_MAX; });
+        p.goals = carry;
       }
       IO.save();
     }

@@ -45,7 +45,9 @@
         createdAt: now,
         lastSavedAt: now,
         lastDailyReset: todayStr(),
-        emperorName: '朕'
+        emperorName: '朕',
+        /* 12-01 国号：七雄背景下的诸侯身份，称帝后国号后加「皇」 */
+        realmName: '勤'
       },
       emperor: { ningShen: 0, yuLue: 0, mingDe: 0, renXin: 0 },
       /* 帝王四维成长日志：每次丹药真正生效记一点 { ts, key, v }，上限 200 条；旧档不追溯 */
@@ -55,6 +57,10 @@
       emperorPortrait: (QZD.ASSETS && QZD.ASSETS.emperor && QZD.ASSETS.emperor[0]) || '',
       /* 皇帝立绘路径（king 文件夹中任选） */
       resources: { qinZheng: 0, jinQian: 0, guoJin: 0, shengWang: 0 },
+      /* 11-30 每日经营流水（皇帝的责任感）：history 按日记收支，last 为最近一次 */
+      fisc: { history: {}, lastUpkeepDate: '', last: null },
+      /* 11-30 七雄国力：power 按势力id存，lastGrowDate 保证每日成长一次 */
+      hegemony: { power: {}, lastGrowDate: '' },
       memorials: [],
       pomodoro: {
         status: 'idle',        /* idle | running | paused | finished | abandoned */
@@ -70,14 +76,23 @@
         pauseCount: 0,
         pausedTotalSec: 0,
         pauseStartedAt: null,
+        restPause: false,      /* 歇一歇专属停表：不占配额、不超时 */
         gained: { qinZheng: 0, jinQian: 0, guoJin: 0 },
         morningBoost: false,   /* 本场是否为晨课倍率场（金钱 ×1.5），结束即清 */
         signBonus: null        /* 本场晨课签约金（单独记账，不进 gained，避免污染分钟反推） */
       },
       /* 每日打卡：goals 为今日自建小目标，history 为历史得分（热力图数据源） */
       checkin: { date: todayStr(), goals: [], history: {}, buff: null },
+      /* 12-02 方向层：每月方向（纯展示、不计分） */
+      directions: {},
+      /* 12-02 异闻录：血脉图鉴（已见血脉/异象/终章） */
+      bloodCodex: { seen:{}, omens:[], endings:[] },
+      /* 12-02 一起练：我的成长进度 + 作品集（她的才艺走 life 系统） */
+      jointPractice: { byHobby:{}, total:0 },
       /* 11-19 登录打卡：精确记录每日上线；累计/连续天数 + 已领里程碑 */
-      login: { lastDate: '', streak: 0, total: 0, claimed: [] },
+      login: { lastDate: '', streak: 0, total: 0, claimed: [], days: {} },
+      /* 11-26 休息回执：今日歇了几次、用了多少分钟、各方法次数、回了多少安定度 */
+      restStats: { date: todayStr(), count: 0, minutes: 0, byMethod: {}, total: 0, gainToday: 0 },
       logs: [],
       /* M2+ 预留空壳：先建好，保证存档结构从第一版就稳定 */
       cities: [], territories: [],
@@ -90,7 +105,9 @@
       bloodTalent: { dailyQinDate: '' },
       items: {},              /* 珍宝阁背包：itemId -> 数量 */
       /* 学习目标与偏好：把游戏节奏绑回真实专注 */
-      settings: { focusQuiet: true, zen: false, chronosView: 'hour', userpicsEnabled: true },
+      settings: { focusQuiet: true, zen: false, chronosView: 'hour', userpicsEnabled: true, hobbies: [], standingGoals: [] },
+      /* 11-29 闲情值：真休息攒的积累，非消耗品、不换资源，只记功不贬值 */
+      leisure: { total: 0, today: 0, date: todayStr(), byHobby: {} },
       study: {
         date: todayStr(),
         targetMin: (CFG.STUDY ? CFG.STUDY.DAILY_TARGET_MIN : 120),
@@ -103,6 +120,13 @@
         history: {},
         hourStats: {},       /* 专注分钟按「小时(0–23)」累计，供热力图式时段分析 */
         dayHour: {},         /* 专注分钟按「日期×小时」累计：{ 'YYYY-MM-DD': { h: min } }，供日程网格 */
+        eventLog: [],        /* 12-02 原始事件留档（追加式，上限400条） */
+        nightMin: 0,        /* 11-26 今日夜勤分钟（22:30–次日04:00 开的工）：判档时折半计入 */
+        nightHistory: {},   /* 11-26 夜勤分钟按日归档：{ 'YYYY-MM-DD': min } */
+        lastEnd: {},        /* 11-26 每日最后一次收工时刻：{ 'YYYY-MM-DD': { ts, hour } }，用于早睡奖励 */
+        /* 11-29 效率赏/超额的防重复时间戳（用 6h 窗口去重，不是按日） */
+        efficiencyAt: 0,    /* 上次领效率赏的时间戳 */
+        overtimeAt: 0,      /* 上次判超额的时间戳 */
         focusLog: [],        /* 专注流水：每场一条 { date,start,end,minutes,title,memorialId,subjectId,morning,full }，供时间轴显示任务名与连贯性 */
         subjects: [],        /* 课题（科研项目）列表：{ id, name } */
         subjectStats: {},    /* 专注分钟按课题累计：{ subjectId | 'none': minutes } */
@@ -185,6 +209,11 @@
     if(typeof obj.meta.lastSavedAt !== 'number') obj.meta.lastSavedAt = obj.meta.createdAt;
     if(!obj.meta.lastDailyReset) obj.meta.lastDailyReset = todayStr();
     if(!obj.meta.emperorName) obj.meta.emperorName = '朕';
+    /* 12-01 国号：旧档补默认；若玩家自定义过 emperorName（非默认"朕"），迁为国号 */
+    if(typeof obj.meta.realmName !== 'string' || !obj.meta.realmName){
+      obj.meta.realmName = (obj.meta.emperorName && obj.meta.emperorName !== '朕')
+        ? String(obj.meta.emperorName).slice(0, 6) : '勤';
+    }
 
     if(!Array.isArray(obj.emperorGrowth)) obj.emperorGrowth = [];
     if(obj.emperorGrowth.length > 200) obj.emperorGrowth = obj.emperorGrowth.slice(-200);
@@ -236,6 +265,10 @@
       obj.consorts.unshift(queen);
     }else{
       queen.isQueen = true;
+      /* 12-02 旧档皇后补血脉天赋：她本不参与选秀，改 config.BLOOD 后
+         旧档不会重建，这里显式同步，保证用户当前存档也能看到天赋生效。 */
+      queen.blood = QN.BLOOD || queen.blood || 'ren';
+      if(QN.VEIL === true) queen.veil = true;
     }
 
     /* 番茄状态兜底：存档缺失时补一份空闲态，避免 restore() 读到 undefined */
@@ -339,9 +372,28 @@
       var EMP = (QZD.ASSETS && QZD.ASSETS.emperor) || [];
       obj.emperorPortrait = EMP[0] || '';
     }
+    /* 11-30 每日经营流水：旧档补默认，不升 schema */
+    if(!obj.fisc || typeof obj.fisc !== 'object' || Array.isArray(obj.fisc)) obj.fisc = {};
+    if(!obj.fisc.history || typeof obj.fisc.history !== 'object' || Array.isArray(obj.fisc.history)) obj.fisc.history = {};
+    if(typeof obj.fisc.lastUpkeepDate !== 'string') obj.fisc.lastUpkeepDate = '';
+    if(!('last' in obj.fisc)) obj.fisc.last = null;
+    /* 11-30 七雄国力：旧档补默认 */
+    if(!obj.hegemony || typeof obj.hegemony !== 'object' || Array.isArray(obj.hegemony)) obj.hegemony = {};
+    if(!obj.hegemony.power || typeof obj.hegemony.power !== 'object' || Array.isArray(obj.hegemony.power)) obj.hegemony.power = {};
+    if(typeof obj.hegemony.lastGrowDate !== 'string') obj.hegemony.lastGrowDate = '';
+
     if(!obj.settings || typeof obj.settings !== 'object') obj.settings = {};
     if(typeof obj.settings.focusQuiet !== 'boolean') obj.settings.focusQuiet = true;
     if(typeof obj.settings.userpicsEnabled !== 'boolean') obj.settings.userpicsEnabled = true;
+    /* 11-29 爱好谱：旧档补默认（空＝未选），不升 schemaVersion */
+    if(!Array.isArray(obj.settings.hobbies)) obj.settings.hobbies = [];
+
+    /* 11-29 闲情值：旧档补默认 */
+    if(!obj.leisure || typeof obj.leisure !== 'object' || Array.isArray(obj.leisure)) obj.leisure = {};
+    if(typeof obj.leisure.total !== 'number' || !isFinite(obj.leisure.total)) obj.leisure.total = 0;
+    if(typeof obj.leisure.today !== 'number' || !isFinite(obj.leisure.today)) obj.leisure.today = 0;
+    if(typeof obj.leisure.date !== 'string') obj.leisure.date = todayStr();
+    if(!obj.leisure.byHobby || typeof obj.leisure.byHobby !== 'object' || Array.isArray(obj.leisure.byHobby)) obj.leisure.byHobby = {};
 
     if(!obj.study || typeof obj.study !== 'object') obj.study = {};
     var ST = obj.study;
@@ -354,6 +406,27 @@
     if(typeof ST.subject !== 'string') ST.subject = '';
     if(!ST.history || typeof ST.history !== 'object' || Array.isArray(ST.history)) ST.history = {};
     if(!ST.date) ST.date = todayStr();
+    /* 11-26 夜勤账与收工时刻（老档补默认，不升 schemaVersion） */
+    if(typeof ST.nightMin !== 'number') ST.nightMin = 0;
+    if(!ST.nightHistory || typeof ST.nightHistory !== 'object' || Array.isArray(ST.nightHistory)) ST.nightHistory = {};
+    if(!ST.lastEnd || typeof ST.lastEnd !== 'object' || Array.isArray(ST.lastEnd)) ST.lastEnd = {};
+    /* 12-01 长专注（老档补默认） */
+    if(typeof ST.longestToday !== 'number') ST.longestToday = 0;
+    if(typeof ST.retreatAt !== 'string') ST.retreatAt = '';
+    /* 11-29 效率赏/超额防重复时间戳（老档补 0，6h 窗口去重） */
+    if(typeof ST.efficiencyAt !== 'number') ST.efficiencyAt = 0;
+    if(typeof ST.overtimeAt !== 'number') ST.overtimeAt = 0;
+
+    /* 11-26 登录日表 + 休息回执（老档补默认） */
+    if(!obj.login || typeof obj.login !== 'object') obj.login = {};
+    if(!obj.login.days || typeof obj.login.days !== 'object' || Array.isArray(obj.login.days)) obj.login.days = {};
+    if(!obj.restStats || typeof obj.restStats !== 'object' || Array.isArray(obj.restStats)) obj.restStats = {};
+    if(typeof obj.restStats.date !== 'string') obj.restStats.date = todayStr();
+    if(typeof obj.restStats.count !== 'number') obj.restStats.count = 0;
+    if(typeof obj.restStats.minutes !== 'number') obj.restStats.minutes = 0;
+    if(typeof obj.restStats.total !== 'number') obj.restStats.total = 0;
+    if(typeof obj.restStats.gainToday !== 'number') obj.restStats.gainToday = 0;
+    if(!obj.restStats.byMethod || typeof obj.restStats.byMethod !== 'object' || Array.isArray(obj.restStats.byMethod)) obj.restStats.byMethod = {};
     if(!Array.isArray(obj.princes)) obj.princes = [];
     obj.princes.forEach(function(p){
       if(!p || typeof p !== 'object') return;
@@ -385,7 +458,36 @@
     });
     if(!obj.study.hourStats || typeof obj.study.hourStats !== 'object') obj.study.hourStats = {};
     if(!obj.study.dayHour || typeof obj.study.dayHour !== 'object' || Array.isArray(obj.study.dayHour)) obj.study.dayHour = {};
+    /* 12-02 原始事件留档：旧档补空数组，超长裁剪 */
+    if(!Array.isArray(obj.study.eventLog)) obj.study.eventLog = [];
+    if(obj.study.eventLog.length > 400) obj.study.eventLog = obj.study.eventLog.slice(-400);
     if(!Array.isArray(obj.study.focusLog)) obj.study.focusLog = [];
+    /* 12-02 旧档迁移：此前的一起练记录没写 subjectId，被图当「未分类」灰。
+       按 title 前缀「一起练 · 」识别，补上专属 id，所有图动态变色；幂等（已有 id 不动）。 */
+    var JOINT_ID = (CFG.SUBJECT_SPECIAL || {}).JOINT_ID || '__joint__';
+    obj.study.focusLog.forEach(function(x){
+      if(!x || x.subjectId != null) return;   /* 已有归属（含手动改过的）不动 */
+      /* 12-02 一起练记录：title 前缀识别 */
+      if(typeof x.title === 'string' && x.title.indexOf('一起练 · ') === 0){
+        x.subjectId = JOINT_ID;
+        return;
+      }
+      /* 12-02 奏折后归类：专注时该折未归类，如今已归类 → 同步颜色。
+         只补 null 的；用户手动单独改过的（setFocusSubject）已有 id 不会被覆盖。 */
+      if(x.memorialId && Array.isArray(obj.memorials)){
+        for(var mi=0; mi<obj.memorials.length; mi++){
+          var mm = obj.memorials[mi];
+          if(mm && mm.id === x.memorialId && mm.subjectId){
+            x.subjectId = mm.subjectId;
+            break;
+          }
+        }
+      }
+    });
+    /* eventLog 里旧的 joint_minutes 事件也补 subject，保持各图一致 */
+    obj.study.eventLog.forEach(function(e){
+      if(e && e.type === 'joint_minutes' && !e.subject) e.subject = JOINT_ID;
+    });
     if(!Array.isArray(obj.study.subjects)) obj.study.subjects = [];
     if(!obj.study.subjectStats || typeof obj.study.subjectStats !== 'object') obj.study.subjectStats = {};
     if(!obj.study.subjectDaily || typeof obj.study.subjectDaily !== 'object') obj.study.subjectDaily = {};
@@ -395,6 +497,13 @@
     if(typeof obj.study.morningStarted !== 'string') obj.study.morningStarted = '';  /* 晨课开场旧档兼容 */
     if(!obj.settings || typeof obj.settings !== 'object') obj.settings = { focusQuiet: true, zen: false };
     if(obj.settings.zen === undefined) obj.settings.zen = false;
+    /* 12-01 深玩法门禁无绕过：旧档若有废弃的 gatesBypass 字段直接清掉 */
+    if(obj.settings.gatesBypass !== undefined) delete obj.settings.gatesBypass;
+    /* 12-02 A1 常驻目标模板（最多3条） */
+    if(!Array.isArray(obj.settings.standingGoals)) obj.settings.standingGoals = [];
+    obj.settings.standingGoals = obj.settings.standingGoals.slice(0, 3).map(function(x){
+      return String(x).slice(0, 40);
+    });
     /* 钦天监记住上次看的视图（旧档补默认，切页不再回到「按时辰」） */
     if(typeof obj.settings.chronosView !== 'string') obj.settings.chronosView = 'hour';
 
@@ -576,6 +685,20 @@
       delete obj.treasury;
     }
 
+    /* 12-02 方向层：旧档补空对象 */
+    if(!obj.directions || typeof obj.directions !== 'object' || Array.isArray(obj.directions)) obj.directions = {};
+    /* 12-02 异闻录：旧档补空图鉴 */
+    if(!obj.bloodCodex || typeof obj.bloodCodex !== 'object' || Array.isArray(obj.bloodCodex))
+      obj.bloodCodex = { seen:{}, omens:[], endings:[] };
+    if(!obj.bloodCodex.seen || typeof obj.bloodCodex.seen !== 'object') obj.bloodCodex.seen = {};
+    if(!Array.isArray(obj.bloodCodex.omens)) obj.bloodCodex.omens = [];
+    if(!Array.isArray(obj.bloodCodex.endings)) obj.bloodCodex.endings = [];
+    /* 12-02 一起练：旧档补空进度 */
+    if(!obj.jointPractice || typeof obj.jointPractice !== 'object' || Array.isArray(obj.jointPractice))
+      obj.jointPractice = { byHobby:{}, total:0 };
+    if(!obj.jointPractice.byHobby || typeof obj.jointPractice.byHobby !== 'object')
+      obj.jointPractice.byHobby = {};
+    if(typeof obj.jointPractice.total !== 'number') obj.jointPractice.total = 0;
     /* 每日打卡：旧档没有该结构则新建；有 goals 时补齐字段 */
     if(!obj.checkin || typeof obj.checkin !== 'object') obj.checkin = {};
     var CK = obj.checkin;
@@ -665,6 +788,9 @@
       if(typeof PO.morningBoost !== 'boolean') PO.morningBoost = false;
       if(PO.status !== 'running' && PO.status !== 'paused') PO.morningBoost = false;
       if(!('signBonus' in PO)) PO.signBonus = null;
+      /* 歇一歇停表标记旧档兼容；非暂停态不该残留 */
+      if(typeof PO.restPause !== 'boolean') PO.restPause = false;
+      if(PO.status !== 'paused') PO.restPause = false;
     }
 
     /* 旧「每日勤政任务」字段已废弃 */
@@ -772,7 +898,14 @@
       QZD.checkin.archiveDay(c.date, c.goals, c.history);
     }
     c.date = t;
-    c.goals = [];
+    /* 12-02 A1 习惯模板：按常驻目标生成当日目标（最多3条），临时目标仍可增删。
+       常驻项标 standing=true 以便视觉区分，模板清空后行为与旧版一致。 */
+    var tmpl = (state.settings && Array.isArray(state.settings.standingGoals))
+      ? state.settings.standingGoals.slice(0, 3) : [];
+    c.goals = tmpl.map(function(text, i){
+      return { id: 'sg' + t.replace(/-/g,'') + i, text:String(text).slice(0,40),
+               done:false, standing:true };
+    });
     c.buff = null;
   }
 
@@ -824,6 +957,10 @@
     var today = todayStr();
     if(s.meta.lastDailyReset === today) return false;
     rolloverCheckin(s);
+    /* 11-30 每日经营：跨日结算一次治国开销（皇帝的责任感） */
+    try { if(QZD.fisc && QZD.fisc.settleDaily) QZD.fisc.settleDaily(); } catch(e){}
+    /* 11-30 七雄成长：跨日各势力国力按性格增长 */
+    try { if(QZD.hegemony && QZD.hegemony.growDaily) QZD.hegemony.growDaily(); } catch(e){}
     s.meta.lastDailyReset = today;
     pushLog('daily', '新的一日，江山待兴');
     save();

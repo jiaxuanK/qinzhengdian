@@ -3,7 +3,7 @@
    策略：预缓存关键文件 + cache-first 静态资源 + network-first 存档 API
    版本号每次改 SW 时递增，浏览器会自动更新。
    ============================================================ */
-var CACHE_NAME = 'qzd-20261123-0051';
+var CACHE_NAME = 'qzd-20261202-1431';   /* 12-02 一起练/专属色/普通妃子立绘修复，换版本清旧缓存 */
 
 /* 预缓存：首次安装就拉进缓存的核心文件 */
 var PRECACHE_URLS = [
@@ -17,7 +17,6 @@ var PRECACHE_URLS = [
   './js/systems/memorials.js',
   './js/systems/meetings.js',
   './js/systems/thesis.js',
-  './js/systems/chronos.js',
   './js/systems/link.js',
   './js/systems/archive.js',
   './js/systems/checkin.js',
@@ -29,15 +28,16 @@ var PRECACHE_URLS = [
   './js/systems/emperor_story.js',
   './js/systems/dynasty.js',
   './js/systems/conquest.js',
-  './js/systems/tasks.js',
   './js/systems/morning.js',
   './js/systems/life.js',
-  './js/systems/roster.js',
   './js/ui/render.js',
   './js/ui/scenes.js',
   './js/ui/portrait.js',
   './js/ui/live2d.js',
   './js/ui/pomodoro.js',
+  './js/ui/beat.js',
+  './js/ui/ambience.js',
+  './js/ui/realm-map.js',
   './js/ui/heatmap.js',
   './js/ui/assets-refresh.js',
   './js/ui/pages/overview.js',
@@ -58,7 +58,16 @@ var PRECACHE_URLS = [
   './assets/icon.ico',
   './assets/scenes/hall_desk.webp',
   './assets/scenes/desk_desk.webp',
-  './assets/scenes/map_desk.webp'
+  './assets/scenes/map_desk.webp',
+  /* 12-01 国势图元素图（城池/三势条标签/七雄旗帜）：离线也要精致 */
+  './assets/elements/city_on.png',
+  './assets/elements/city_off.png',
+  './assets/elements/coin.png',
+  './assets/elements/spear.png',
+  './assets/elements/grain.png',
+  './assets/elements/flag_qin.png',
+  './assets/elements/flag_zhao.png',
+  './assets/elements/flag_generic.png'
 ];
 
 self.addEventListener('install', function(event){
@@ -106,7 +115,26 @@ self.addEventListener('fetch', function(event){
     return;
   }
 
-  /* 静态资源：cache-first（JS/CSS/图片一旦缓存就不重复拉）*/
+  /* 12-01 23:56 改：JS/CSS 改 network-first——之前 cache-first 导致每次改代码
+     用户都得 Ctrl+F5 才生效（这一晚反复踩坑），还逼得 index.html 给每个资源加版本号。
+     图片等静态资源仍 cache-first（大图重复拉浪费流量）。 */
+  var path = url.pathname || '';
+  if(/\.(js|css)(\?|$)/i.test(path)){
+    event.respondWith(
+      fetch(req).then(function(res){
+        if(res && res.status === 200){
+          var copy = res.clone();
+          caches.open(CACHE_NAME).then(function(c){ c.put(req, copy); });
+        }
+        return res;
+      }).catch(function(){
+        return caches.match(req).then(function(r){ return r || Response.error(); });
+      })
+    );
+    return;
+  }
+
+  /* 其它静态资源（图片等）：cache-first */
   event.respondWith(
     caches.match(req).then(function(cached){
       if(cached) return cached;

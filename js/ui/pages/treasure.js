@@ -48,11 +48,12 @@
           : '') + '</p>' +
     '</section>' +
 
-    '<section class="card">' +
-      '<div class="card-head"><span class="card-title">货 架</span>' +
-      '<span class="card-note">共 ' + all.length + ' 种</span></div>' +
-      '<div class="item-grid">' + all.map(itemCard).join('') + '</div>' +
-    '</section>' +
+    (QZD.treasureView && QZD.treasureView.render ? QZD.treasureView.render() :
+      '<section class="card">' +
+        '<div class="card-head"><span class="card-title">货 架</span>' +
+        '<span class="card-note">共 ' + all.length + ' 种</span></div>' +
+        '<div class="item-grid">' + all.map(itemCard).join('') + '</div>' +
+      '</section>') +
 
     '<section class="card">' +
       '<div class="card-head"><span class="card-title">我的珍藏</span>' +

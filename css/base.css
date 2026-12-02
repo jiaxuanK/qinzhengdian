@@ -325,6 +325,36 @@ input,select,textarea{font-family:inherit;font-size:inherit;color:var(--ink)}
 /* 宽弹窗：文献卡等长内容用，视野更舒展 */
 .dialog.wide{width:min(760px,100%)}
 @keyframes dialog-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+/* 11-29 沉浸呈现：环境光随时辰变（半透明渐变叠在卡面上，不盖文字）。
+   四档基调：晨暖 / 昼明 / 暮金 / 夜冷。transition 让切换是"流转"不是闪切。 */
+.dialog[class*="mood-"]{transition:background .5s ease,box-shadow .5s ease}
+.dialog.mood-dawn{background:linear-gradient(150deg,rgba(214,168,96,.13),transparent 55%),var(--card)}
+.dialog.mood-day {background:linear-gradient(150deg,rgba(232,222,190,.10),transparent 60%),var(--card)}
+.dialog.mood-dusk{background:linear-gradient(150deg,rgba(190,118,72,.16),transparent 55%),var(--card)}
+.dialog.mood-night{background:linear-gradient(150deg,rgba(76,110,140,.18),transparent 60%),var(--card);
+  box-shadow:0 8px 28px rgba(20,28,40,.28)}
+/* 11-29 背景图：复用现成场景图（零新增资产），叠在剧情弹窗底上极淡一层。
+   用 ::before 独立层，不占 dialog 的 transform，避免与进场/呼吸抢动画。 */
+.dialog[class*="mood-"]{position:relative;isolation:isolate}
+.dialog[class*="mood-"]::before{content:"";position:absolute;inset:0;z-index:-1;
+  background:url('../assets/scenes/desk_desk.webp') center/cover no-repeat;
+  opacity:.07;filter:grayscale(.5);pointer-events:none;border-radius:inherit}
+body[data-ambient="night"] .dialog[class*="mood-"]::before{opacity:.05;filter:grayscale(.6) brightness(.7)}
+body[data-ambient="dusk"]  .dialog[class*="mood-"]::before{filter:grayscale(.4) sepia(.2)}
+
+/* 镜头推近 + 呼吸：分两层，各管一个 transform，避免叠加抖动。
+   - 父层 .story-lens 只做"推近"（scale var(--lens)），慢过渡；
+   - 子层 svg/img 只做"呼吸"（极小 scale 1→1.006 + translateY 2px），不再重复用 --lens；
+   - animation-delay .3s：等 dialog-in/favor-pop 进场结束才起呼吸，两者不抢。 */
+.story-lens{--lens:1;transform:scale(var(--lens));transform-origin:center bottom;
+  transition:transform .8s cubic-bezier(.22,.61,.36,1)}
+@keyframes story-breathe{0%,100%{transform:scale(1) translateY(0)}
+  50%{transform:scale(1.006) translateY(-2px)}}
+.story-lens svg,.story-lens img{animation:story-breathe var(--breath-ms,5200ms) ease-in-out .3s infinite}
+@media (prefers-reduced-motion:reduce){
+  .dialog,.story-lens,.story-lens svg,.story-lens img{transition:none!important;animation:none!important}
+}
 .dialog-title{font-size:16px;margin-bottom:10px;flex:none}
 /* 内容区独占剩余高度并可滚动；min-height:0 是 flex 子项能收缩的关键，缺了就不滚 */
 .dialog-body{font-size:14px;color:var(--ink2);line-height:1.8;

@@ -32,15 +32,74 @@
     var t = today();
     if(!st.history || typeof st.history !== 'object') st.history = {};
     if(!st.hourStats || typeof st.hourStats !== 'object') st.hourStats = {};
+    /* 11-26 夜勤账：nightMin=今日夜勤分钟，nightHistory=按日归档（供国势判档用） */
+    if(!st.nightHistory || typeof st.nightHistory !== 'object') st.nightHistory = {};
+    if(!st.lastEnd || typeof st.lastEnd !== 'object') st.lastEnd = {};
+    /* 12-01 长专注（老档补默认） */
+    if(typeof st.longestToday !== 'number') st.longestToday = 0;
+    if(typeof st.retreatAt !== 'string') st.retreatAt = '';
     if(!st.date) st.date = t;
 
     if(st.date !== t){
       st.history[st.date] = Math.round(st.doneMin || 0);
+      st.nightHistory[st.date] = Math.round(st.nightMin || 0);
       st.date = t;
       st.doneMin = 0;
+      st.nightMin = 0;
       st.sessionCount = 0;
+      st.longestToday = 0;      /* 12-01 最长单场按日清零 */
     }
     return st;
+  }
+
+  /* ---------- 12-01 长专注 ----------
+     longestToday：今日"完成并退出"的最长单场分钟（放弃场不计）。
+     闭关：单场完成 ≥ 门槛 → 每日一次的成就奖励，与 OVERTIME（日总量）互补。 */
+  function bumpLongest(min){
+    var st = ensure();
+    min = Number(min) || 0;
+    if(min > (st.longestToday || 0)) st.longestToday = min;
+    return st.longestToday;
+  }
+  function longestSessionToday(){
+    var st = ensure();
+    return Math.round(st.longestToday || 0);
+  }
+  function checkRetreat(minutes){
+    var P = QZD.config.POMODORO || {}, R = P.RETREAT || {};
+    if(!R.ENABLED) return { ok:false };
+    var need = R.MIN_MINUTES || 90;
+    if(!(minutes >= need)) return { ok:false, reason:'未满 ' + need + ' 分' };
+    var st = ensure();
+    var t = today();
+    if(st.retreatAt === t) return { ok:false, reason:'今日已闭关' };   /* 每日一次 */
+    st.retreatAt = t;
+    return { ok:true, reward:R.REWARD || {}, stability:R.STABILITY || 0, need:need };
+  }
+
+  /* ---------- 11-26 夜勤账 ----------
+     夜勤＝22:30 至次日 04:00 之间的专注。记它不是为了罚人，
+     是为了让"熬夜事倍功半"这件事在档位里看得见（国势判档时折半计入）。 */
+  function addNightSilent(min){
+    var st = ensure();
+    min = Number(min) || 0;
+    if(min <= 0) return st;
+    st.nightMin = (st.nightMin || 0) + min;
+    st.nightHistory[st.date] = Math.round(st.nightMin);
+    return st;
+  }
+  /* 某天的夜勤分钟 */
+  function nightMinutesOf(date){
+    var st = ensure();
+    if(st.date === date) return Math.round(st.nightMin || 0);
+    return Math.round((st.nightHistory && st.nightHistory[date]) || 0);
+  }
+  /* 记「今天最后一次收工的时刻」——用于早睡奖励（23 时前收工 → 龙体康健） */
+  function markEnd(){
+    var st = ensure();
+    var d = new Date();
+    st.lastEnd[st.date] = { ts:d.getTime(), hour:d.getHours() };
+    return st.lastEnd[st.date];
   }
 
   /* 记录专注分钟（每秒钟级调用，不写日志、不存档，由调用方统一保存）
@@ -69,7 +128,74 @@
     var day = st.date;
     if(!st.subjectDaily[day] || typeof st.subjectDaily[day] !== 'object') st.subjectDaily[day] = {};
     st.subjectDaily[day][key] = (st.subjectDaily[day][key] || 0) + min;
+    /* 12-02 原始事件留档：追加式日志，供将来算「一天里几点最专注」等。
+       只记轻量事件，上限 400 条（按时间裁剪），不影响聚合值。 */
+    if(!st.eventLog || !Array.isArray(st.eventLog)) st.eventLog = [];
+    st.eventLog.push({ ts: Date.now(), type:'focus_minutes', min: Math.round(min*10)/10,
+                       h: h, subject: key, date: st.date });
+    if(st.eventLog.length > 400) st.eventLog = st.eventLog.slice(-400);
     return st;
+  }
+
+  /* 12-02 一起练的爱好专注：工作之外的培养，只记原始事件供作图区分，
+     绝不进 doneMin/history(10h目标)、hourStats、dayHour、subjectStats、
+     subjectDaily、夜勤、eventLog 的 focus_minutes 类型——那些都是工作统计。 */
+  function addJointMinutes(min){
+    var st = ensure();
+    min = Number(min) || 0;
+    if(min <= 0) return st;
+    if(!st.eventLog || !Array.isArray(st.eventLog)) st.eventLog = [];
+    st.eventLog.push({ ts: Date.now(), type:'joint_minutes', min: Math.round(min*10)/10,
+                       h: new Date().getHours(), date: st.date,
+                       subject:(CFG.SUBJECT_SPECIAL || {}).JOINT_ID || '__joint__' });
+    if(st.eventLog.length > 400) st.eventLog = st.eventLog.slice(-400);
+    return st;
+  }
+
+  /* 11-29 效率赏：达标(当日专注达目标) + 收工钟点 → 差异化奖励。
+     claim 返回奖励对象，调用方单独入账（不写 p.gained，保住反推分钟不变量）。
+     6h 去重窗口：同一窗口内不重复领。 */
+  function claimEfficiency(){
+    var C = QZD.config.POMODORO || {};
+    var E = C.EFFICIENCY || {};
+    if(!E.ENABLED) return null;
+    var st = ensure();
+    var target = (QZD.dynasty && QZD.dynasty.targetFor) ? QZD.dynasty.targetFor(st.date) : (QZD.config.STUDY || {}).DAILY_TARGET_MIN || 600;
+    if((st.doneMin || 0) + 1e-9 < target) return null;   /* 未达标 */
+    var now = Date.now(), hour = new Date(now).getHours();
+    var win = (C.OVERTIME && C.OVERTIME.DEDUP_WINDOW_HOURS) || 6;
+    if(st.efficiencyAt && now - st.efficiencyAt < win * 3600000) return null;  /* 6h 内已领 */
+    var tiers = E.TIERS || [];
+    var reward = null;
+    for(var i = 0; i < tiers.length; i++){
+      if(hour < tiers[i].beforeHour){ reward = tiers[i].reward; break; }
+    }
+    if(!reward) return null;   /* 22 点后无赏 */
+    st.efficiencyAt = now;
+    return reward;
+  }
+
+  /* 11-29 超额判定：当日累计专注≥8h + 所有奏折办结(至少办过1折)。
+     两入口合流(收工后 / 办结后)都调它；6h 窗口去重。
+     return {ok:true, reward} 或 {ok:false}。 */
+  function checkOvertime(){
+    var C = QZD.config.POMODORO || {};
+    var O = C.OVERTIME || {};
+    if(!O.ENABLED) return { ok:false };
+    var st = ensure();
+    var need = O.MIN_MINUTES || 480;
+    if((st.doneMin || 0) + 1e-9 < need) return { ok:false };   /* 未满 8h */
+    var ms = QZD.state.memorials || [];
+    if(!ms.length) return { ok:false };                          /* 零奏折不算 */
+    if(QZD.memorials && QZD.memorials.running && QZD.memorials.running().length > 0){
+      return { ok:false };                                       /* 还有未办结 */
+    }
+    var now = Date.now(), win = O.DEDUP_WINDOW_HOURS || 6;
+    if(st.overtimeAt && now - st.overtimeAt < win * 3600000) return { ok:false };  /* 6h 内已判 */
+    st.overtimeAt = now;
+    QZD.stateIO.pushLog('study', '超额完成 · 今日专注已满 ' + Math.round(need) +
+      ' 分且奏折皆结 · 记一笔功劳。');
+    return { ok:true, reward:O.REWARD || { jinQian:200, shengWang:5 } };
   }
 
   /* 兼容旧调用：记录分钟 + 计一次专注场次 */
@@ -104,6 +230,32 @@
   function multiplier(){
     if(QZD.checkin) return QZD.checkin.multiplier();
     return 1;
+  }
+
+  /* 12-02 B3 双轨连击：streakActive = 连续「有专注」或「有打卡」的天数（门槛低、不易断）；
+     原 streak（满分口径）收进详情页，首屏主显 active。 */
+  function streakActive(){
+    var st = ensure();
+    var hist = st.history || {};
+    var ck = (QZD.state && QZD.state.checkin) || {};
+    var ckHist = ck.history || {};
+    var t = today();
+    var cur = t, n = 0;
+    /* 今天若有任意活动就从今天数起，否则从昨天（避免早上断签） */
+    var activeToday = (st.doneMin || 0) > 0 || (st.sessionCount || 0) > 0 ||
+                      !!ckHist[t] || (typeof hist[t] === 'number' ? hist[t] > 0 : !!hist[t]);
+    if(!activeToday) cur = prevDay(t);
+    for(var guard = 0; guard < 400; guard++){
+      /* history[date] 是数字（当日分钟），兼容旧对象形态 */
+      var rec = hist[cur];
+      var focus = typeof rec === 'number' ? rec > 0
+                : !!(rec && ((rec.min || rec.minutes || 0) > 0));
+      var check = !!ckHist[cur];
+      if(!focus && !check) break;
+      n++;
+      cur = prevDay(cur);
+    }
+    return n;
   }
 
   /* 连续达标天数：以打卡满分为准，从今天（或昨天）往前数 */
@@ -224,6 +376,9 @@
   function subjectColor(id){
     var pal = CFG.SUBJECT_COLORS || [];
     var none = CFG.SUBJECT_COLOR_NONE || '#9a9790';
+    /* 12-02 一起练专属色（工作之外的爱好，不是课题，也不落「未分类」灰） */
+    var sp = CFG.SUBJECT_SPECIAL || {};
+    if(id === sp.JOINT_ID) return sp.JOINT_COLOR || '#00A6A6';
     if(!id || id === 'none' || !pal.length) return none;
     /* 已解散的课题 id 不在现有列表里 → 中性灰 */
     var known = false, list = subjects();
@@ -235,6 +390,8 @@
   }
   /* id → 展示名（含 none / 已解散）；图例与进度条共用，避免各视图各写一份 */
   function subjectName(id){
+    var sp = CFG.SUBJECT_SPECIAL || {};
+    if(id === sp.JOINT_ID) return sp.JOINT_NAME || '一起练';
     if(!id || id === 'none') return '未分类';
     var list = subjects();
     for(var i = 0; i < list.length; i++) if(list[i].id === id) return list[i].name;
@@ -316,6 +473,8 @@
       doneMin: Math.round(st.doneMin || 0),
       week: weekMinutes(),
       streak: streak(),
+      streakActive: streakActive(),   /* 12-02 B3 双轨：首屏主显这条 */
+      streakPerfect: streak(),        /* 满分口径收进详情 */
       subject: st.subject || '',
       sessionCount: st.sessionCount || 0,
       checkin: ck,
@@ -327,11 +486,14 @@
   QZD.study = {
     addMinutes: addMinutes,
     addMinutesSilent: addMinutesSilent,
+    addJointMinutes: addJointMinutes,
     bumpSession: bumpSession,
     dayMinutes: dayMinutes,
     isMet: isMet,
     multiplier: multiplier,
     streak: streak,
+    streakActive: streakActive,
+    streakPerfect: streak,
     weekMinutes: weekMinutes,
     setSubject: setSubject,
     shouldBreak: shouldBreak,
@@ -344,6 +506,17 @@
     subjectName: subjectName,
     moveMemorialMinutes: moveMemorialMinutes,
     setFocusSubject: setFocusSubject,
-    subjectBreakdown: subjectBreakdown
+    subjectBreakdown: subjectBreakdown,
+    /* 11-26 夜勤账与收工时刻 */
+    addNightSilent: addNightSilent,
+    nightMinutesOf: nightMinutesOf,
+    markEnd: markEnd,
+    /* 11-29 效率赏 + 超额判定 */
+    claimEfficiency: claimEfficiency,
+    checkOvertime: checkOvertime,
+    /* 12-01 长专注：最长单场 + 闭关 */
+    bumpLongest: bumpLongest,
+    longestSessionToday: longestSessionToday,
+    checkRetreat: checkRetreat
   };
 })();

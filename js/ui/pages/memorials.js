@@ -328,7 +328,6 @@
 
   /* ---------- SVG 链路图 ---------- */
   function svgLink(list){
-    console.log('[memorials svgLink] list.length=', list.length);
     var nodes = [];
     var edges = [];
     var nodeMap = {};

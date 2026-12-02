@@ -18,6 +18,47 @@
     QZD.state.settings.userpicsEnabled = !!on;
     if(QZD.stateIO && QZD.stateIO.save) QZD.stateIO.save();
   }
+  /* ---------- 12-01 布局/声音诊断（用户 F12 不可用时替代控制台） ----------
+     布局自检行显示关键几何数字；「复制诊断」把完整信息（窗口/网格列/各容器宽高/
+     当前页/Electron 与否/声音状态/UA）复制到剪贴板，粘贴给 AI 即可遥感诊断。 */
+  function layoutDiag(){
+    /* 桩环境/老WebView 可能没有 getBoundingClientRect —— 防御取值，不抛错 */
+    function cw(el){ try { return el && el.getBoundingClientRect ? Math.round(el.getBoundingClientRect().width) : -1; }catch(e){ return -1; } }
+    function ch(el){ try { return el && el.getBoundingClientRect ? Math.round(el.getBoundingClientRect().height) : -1; }catch(e){ return -1; } }
+    var app = document.querySelector('.app');
+    var sb = document.querySelector('.sidebar');
+    var main = document.querySelector('.main');
+    var pr = document.getElementById('page-root');
+    var pomo = document.getElementById('pomo-root');
+    var cols = '?';
+    try { cols = app ? getComputedStyle(app).gridTemplateColumns : '?'; }catch(e){}
+    var L = [];
+    L.push('窗口 ' + window.innerWidth + '×' + window.innerHeight + ' · 缩放 ' + (window.devicePixelRatio || 1));
+    L.push('.app 网格列 ' + cols);
+    L.push('侧栏 ' + cw(sb) + 'px · 主区 ' + cw(main) + 'px · 内容区 ' + cw(pr) + '×' + ch(pr) + 'px');
+    L.push('专注卡 ' + cw(pomo) + '×' + ch(pomo) + 'px');
+    L.push('当前页 ' + (QZD.ui && QZD.ui.current ? QZD.ui.current() : '?'));
+    L.push('Electron ' + (window.QZDNative ? '是' : '否（浏览器）'));
+    try { L.push('standalone ' + (matchMedia('(display-mode: standalone)').matches ? '是' : '否')); }catch(e){}
+    L.push('声音 ' + ((QZD.ui && QZD.ui.beat && QZD.ui.beat.state) ? JSON.stringify(QZD.ui.beat.state()) : '?'));
+    L.push('UA ' + String(navigator.userAgent || '?').slice(0, 120));
+    return L.join('\n');
+  }
+  function fallbackCopy(text){
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      document.execCommand('copy'); document.body.removeChild(ta);
+    } catch(e){}
+  }
+  function copyDiag(){
+    var text = layoutDiag();
+    var done = function(){ UI.toast('诊断信息已复制 · 粘贴给 AI 即可'); };
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(done, function(){ fallbackCopy(text); done(); });
+    }else{ fallbackCopy(text); done(); }
+  }
 
   UI.register('settings', function(){
     /* 本页 DOM 落地后异步补填图包计数（IDB 异步） */
@@ -40,11 +81,18 @@
       /* ===== 帝王设置 ===== */
       '<section class="card">' +
         '<div class="card-head"><span class="card-title">帝 王 设 置</span></div>' +
+        /* 12-01 国号：七雄背景诸侯王 → 称帝，称号由帝阶自动决定 */
         '<div class="field">' +
-          '<label for="emperor-name">帝王自称</label>' +
-          '<input id="emperor-name" maxlength="12" value="' + fmtEsc(meta.emperorName || '朕') + '">' +
+          '<label for="realm-name">国号（称王时「X王」，称帝后「X皇」）</label>' +
+          '<input id="realm-name" maxlength="6" value="' + fmtEsc(meta.realmName || '勤') + '">' +
         '</div>' +
-        '<div class="btn-row"><button class="btn primary" data-act="save-name">保存自称</button></div>' +
+        '<div class="btn-row"><button class="btn primary" data-act="save-realm">保存国号</button></div>' +
+        '<p class="card-note">当前称号：<b>' +
+          fmtEsc((QZD.titles && QZD.titles.current) ? QZD.titles.current().title : '勤王') +
+          '</b>' +
+          ((QZD.titles && QZD.titles.progress && !QZD.titles.progress().done)
+            ? ' · 距称帝还差 ' + Math.max(0, QZD.titles.progress().need - QZD.titles.progress().have) + ' 分专注'
+            : ' · 已称帝') + '</p>' +
         /* 11-18：状态与操作按钮合并到同一行（此前每项占两行，太长） */
         '<div class="setting-row"><span class="k">专注时免打扰</span><span class="setting-act">' +
           '<span class="v">' + (set.focusQuiet ? '已开启' : '已关闭') + '</span>' +
@@ -54,9 +102,77 @@
           '<span class="v">' + (set.zen ? '已开启' : '已关闭') + '</span>' +
           '<button class="btn ghost sm" data-act="toggle-zen">' +
           (set.zen ? '关闭' : '开启') + '</button></span></div>' +
+        /* 12-01 深玩法门禁：只展示门槛进度，无绕过开关（锁就是真锁） */
+        (function(){
+          if(!QZD.gates || !QZD.gates.gatedPages) return '';
+          var lines = QZD.gates.gatedPages().map(function(pid){
+            var info = QZD.gates.lockInfo(pid);
+            var nm = ({roster:'与她相处', conquest:'御案征伐', treasure:'珍宝阁'})[pid] || pid;
+            return nm + (info ? '（还差：单场 ' + info.longest + '/' + info.min +
+              ' 或总量 ' + info.done + '/' + info.total + '）' : '（已开放）');
+          });
+          return '<div class="card-note">深玩法门槛（专注达标即开，无绕过）：' + lines.join(' · ') + '</div>';
+        })() +
+        /* 12-02 A1 常驻目标模板：跨日自动生成当日打卡目标 */
+        '<div class="setting-row" style="align-items:flex-start">' +
+          '<span class="k">常驻目标 <small>（最多3条，跨日自动带入）</small></span>' +
+          '<span class="setting-act"><input id="standing-goals" maxlength="120" ' +
+            'placeholder="用逗号分隔，例：早睡, 运动30分, 复盘" ' +
+            'value="' + fmtEsc((set.standingGoals || []).join(', ')) + '" ' +
+            'style="width:min(320px,52vw);padding:5px 8px">' +
+            '<button class="btn ghost sm" data-act="save-standing">保存</button></span></div>' +
+        '<div class="setting-row"><span class="k">环境音与提示音</span><span class="setting-act">' +
+          '<span class="v">' + ((QZD.ambience && QZD.ambience.isEnabled && QZD.ambience.isEnabled()) ? '已开启' : '已关闭') + '</span>' +
+          '<button class="btn ghost sm" data-act="toggle-ambience">' +
+          ((QZD.ambience && QZD.ambience.isEnabled && QZD.ambience.isEnabled()) ? '关闭' : '开启') + '</button>' +
+          '<button class="btn ghost sm" data-act="test-sound">试听</button></span></div>' +
+        '<div class="card-note">主屏平时安静，不常驻背景音。只在三种情形出声：' +
+          '专注中＝柔和粉噪 · 侍寝大屏＝和弦 · 收工/办结/危机等＝短提示音。切后台静音，设置会保存。</div>' +
+        /* 12-01 声音状态自检：让"有没有声"可自查，不再靠猜 */
+        (function(){
+          var B = QZD.ui && QZD.ui.beat;
+          var A = QZD.ambience;
+          if(!B || !A) return '';
+          var st = (B.state && B.state()) || {};
+          var txt;
+          if(st.available === false) txt = '此浏览器不支持 Web Audio';
+          else if(st.context === 'running') txt = '音频运行中 · ' +
+            ((A.isArmed && A.isArmed()) ? '环境音已启动' : '环境音待首次手势');
+          else if(st.context === 'suspended') txt = '音频被浏览器挂起 · 点一下页面任意处解锁';
+          else txt = '音频未启动（首次点击页面后开始）';
+          return '<div class="setting-row"><span class="k">声音状态</span>' +
+            '<span class="setting-act"><span class="v">' + txt + '</span></span></div>';
+        })() +
+        /* 12-01 布局自检：窗口/内容区/网格列的真实数字，错位诊断用 */
+        (function(){
+          function cw(el){ try { return el && el.getBoundingClientRect ? Math.round(el.getBoundingClientRect().width) : -1; }catch(e){ return -1; } }
+          var app = document.querySelector('.app');
+          var pr = document.getElementById('page-root');
+          var cols = '?';
+          try { cols = app ? getComputedStyle(app).gridTemplateColumns : '?'; }catch(e){}
+          return '<div class="setting-row"><span class="k">布局自检</span>' +
+            '<span class="setting-act"><span class="v">窗口 ' + window.innerWidth + '×' + window.innerHeight +
+            ' · 内容区 ' + cw(pr) + 'px · 网格列 ' + cols + '</span>' +
+            '<button class="btn ghost sm" data-act="copy-diag" title="复制完整诊断信息给 AI">复制诊断</button></span></div>';
+        })() +
         '<div class="setting-row"><span class="k">快捷键</span><span class="setting-act">' +
-          '<span class="v">空格 暂停 · N 灵感 · ? 说明</span>' +
+          '<span class="v">空格 暂停 · E 收工 · R 歇 · N 灵感 · G/M/W/H 跳转 · ? 说明</span>' +
           '<button class="btn ghost sm" data-act="hotkeys">查看</button></span></div>' +
+        /* 11-29 爱好谱：选 2-3 个真爱好，歇时做对应休息法攒闲情（非消耗品） */
+        (function(){
+          var opts = (QZD.rest && QZD.rest.hobbyOptions) ? QZD.rest.hobbyOptions() : [];
+          var picked = (QZD.rest && QZD.rest.selectedHobbies) ? QZD.rest.selectedHobbies() : [];
+          if(!opts.length) return '';
+          var chips = opts.map(function(h){
+            var on = picked.indexOf(h.id) >= 0;
+            return '<button class="chip sm' + (on ? ' active' : '') + '" data-act="hobby|' + h.id +
+              '" title="' + fmtEsc(h.desc) + '">' + fmtEsc(h.name) + (on ? ' ✓' : '') + '</button>';
+          }).join('');
+          var lv = QZD.rest && QZD.rest.leisure ? QZD.rest.leisure() : { total:0 };
+          return '<div class="setting-row" style="align-items:flex-start"><span class="k">休息爱好 <small>（最多 3 个）</small></span>' +
+            '<span class="setting-act"><span class="v">闲情 ' + (lv.total || 0) + '</span>' +
+            '<span class="chip-row">' + chips + '</span></span></div>';
+        })() +
       '</section>' +
 
       /* ===== 存档信息 ===== */
@@ -177,6 +293,55 @@
       QZD.state.meta.emperorName = name.slice(0, 12);
       QZD.stateIO.save();
       UI.toast('自称已保存');
+    }else if(act === 'save-realm'){
+      /* 12-01 国号：1-6 字，去掉标点只留字词 */
+      var rInput = document.getElementById('realm-name');
+      var realm = (rInput ? rInput.value : '').trim().replace(/[^\u4e00-\u9fa5A-Za-z0-9]/g, '').slice(0, 6);
+      if(!realm){ UI.toast('国号不能为空'); return; }
+      QZD.state.meta.realmName = realm;
+      QZD.stateIO.save();
+      UI.toast('国号已改为「' + realm + '」');
+      UI.onStateChanged();
+    }else if(act === 'toggle-ambience'){
+      /* 11-30 若脚本缺失（安装版旧包等）现场补加载；成功即用，失败才提示。 */
+      if(!QZD.ambience || !QZD.ambience.setEnabled){
+        var s = document.createElement('script');
+        s.src = 'js/ui/ambience.js?v=2';
+        s.onload = function(){
+          if(QZD.ambience && QZD.ambience.setEnabled){
+            QZD.ambience.setEnabled(true);
+            if(QZD.ambience.arm) QZD.ambience.arm();  /* 用户手势内解锁并启动 */
+            UI.toast('场景环境音已开启');
+            UI.onStateChanged();
+          }else{
+            UI.toast('环境音加载失败 · 请 Ctrl+F5 强刷页面');
+          }
+        };
+        s.onerror = function(){
+          UI.toast('环境音脚本不可达 · 若非开发版，需重新打包安装版');
+        };
+        document.body.appendChild(s);
+        return;
+      }
+      var av = QZD.ambience.setEnabled(!QZD.ambience.isEnabled());
+      if(av && QZD.ambience.arm) QZD.ambience.arm();  /* 开启即在手势内解锁并启动 */
+      UI.toast(av ? '场景环境音已开启' : '场景环境音已关闭');
+      UI.onStateChanged();
+    }else if(act === 'test-sound'){
+      /* 给"到底有没有声"一个确定答案：直接在当前用户手势里解锁并播放三音 */
+      if(!QZD.ambience || !QZD.ambience.arm){
+        UI.toast('音频模块未加载 · 请 Ctrl+F5 强刷后再试');
+        return;
+      }
+      if(!QZD.ambience.isEnabled()) QZD.ambience.setEnabled(true);
+      var started = QZD.ambience.arm();
+      var played = (QZD.ui && QZD.ui.beat && QZD.ui.beat.cue) ? QZD.ui.beat.cue('test') : false;
+      UI.toast((started || played)
+        ? '试听已播放 · 若仍无声，请检查系统音量与浏览器站点静音'
+        : '此浏览器暂不支持 Web Audio');
+    }else if(act === 'copy-diag'){
+      /* 布局/声音诊断一键复制：用户 F12 不可用时，AI 靠这串数字遥感定位 */
+      copyDiag();
     }else if(act === 'toggle-quiet'){
       var on = !(QZD.state.settings && QZD.state.settings.focusQuiet);
       QZD.state.settings = QZD.state.settings || {};
@@ -191,8 +356,22 @@
       UI.onStateChanged();
       if(UI.pomo) UI.pomo.render();
       UI.toast(QZD.state.settings.zen ? '专注时将收起侧栏' : '已关闭专注模式');
+    }else if(act === 'save-standing'){
+      /* 12-02 A1 常驻目标：逗号分隔，最多3条 */
+      var sInput = document.getElementById('standing-goals');
+      var arr = (sInput ? sInput.value : '').split(/[,，、]/).map(function(x){
+        return x.trim().slice(0, 40);
+      }).filter(function(x){ return !!x; }).slice(0, 3);
+      QZD.state.settings.standingGoals = arr;
+      QZD.stateIO.save();
+      UI.toast(arr.length ? ('已存 ' + arr.length + ' 条常驻目标') : '常驻目标已清空');
     }else if(act === 'hotkeys'){
       if(UI.hotkeys && UI.hotkeys.help) UI.hotkeys.help();
+    }else if(act.indexOf('hobby|') === 0){
+      var hid = act.split('|')[1];
+      var r = QZD.rest && QZD.rest.toggleHobby ? QZD.rest.toggleHobby(hid) : null;
+      if(r && r.ok){ UI.toast(r.added ? '已加入休息爱好' : '已移除'); UI.onStateChanged(); }
+      else if(r) UI.toast(r.error || '改不了');
     }else if(act === 'export'){
       QZD.stateIO.exportFile();
       UI.toast('存档已导出');

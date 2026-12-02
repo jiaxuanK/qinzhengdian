@@ -10,6 +10,49 @@
   var dashMode = 'ring';   /* 仪表盘今日专注：'ring' 环 | 'bar' 条；只记内存 */
 
   /* ---------- 1. 今日概览 ---------- */
+  /* 11-29 档位进度条（D4）：把"此刻收工会落哪一档"画出来。
+     纯读取 tierLadder + todayTier，不改判定。文案必须说「此刻收工→」，
+     不能说「今天会是」——最终档由当天最终时长+打卡决定。 */
+  function tierLadderBar(){
+    if(!QZD.dynasty || !QZD.dynasty.tierLadder || !QZD.dynasty.todayTier) return '';
+    var ladder = QZD.dynasty.tierLadder();
+    var cur = QZD.dynasty.todayTier();
+    var st = QZD.study.snapshot();
+    var focusMin = st.doneMin || 0;
+    /* 有实际阈值的档（跳过 absent/idle 的 0），按 atMin 升序排列画段 */
+    var marks = ladder.filter(function(x){ return x.atMin > 0 && x.delta < 0; });
+    var fullMark = null, excMark = null;
+    ladder.forEach(function(x){
+      if(x.key === 'full') fullMark = x;
+      if(x.key === 'exceptional') excMark = x;
+    });
+    var scaleMax = excMark ? excMark.atMin : (fullMark ? fullMark.atMin * 1.5 : 900);
+    var pct = function(m){ return Math.max(0, Math.min(100, m / scaleMax * 100)); };
+    var segs = marks.map(function(x){
+      return '<span class="tl-seg" style="left:' + pct(x.atMin).toFixed(1) + '%" ' +
+        'title="' + ESC(x.name) + ' · 安定 ' + (x.delta >= 0 ? '+' : '') + x.delta + '">' +
+        '<i>' + x.delta + '</i></span>';   /* 段上只标 delta 数字，档名放 title，避免拥挤 */
+    }).join('');
+    /* 下一档：找第一个 atMin > 当前专注分钟的惩罚档，或达标档 */
+    var next = null;
+    for(var i = 0; i < marks.length; i++){
+      if(marks[i].atMin > focusMin){ next = marks[i]; break; }
+    }
+    if(!next && fullMark && focusMin < fullMark.atMin) next = fullMark;
+    var nextTxt = next
+      ? '再专注 ' + Math.max(1, Math.ceil(next.atMin - focusMin)) + ' 分 → ' + ESC(next.name) +
+        '（安定 ' + (next.delta >= 0 ? '+' : '') + next.delta + '）'
+      : (focusMin >= (fullMark ? fullMark.atMin : Infinity) ? '已达今日目标档' : '');
+    return '<div class="tier-ladder">' +
+      '<div class="tl-head">此刻收工 → <b>' + ESC(cur.name || QZD.dynasty.tierNameOf(cur.key)) +
+        '</b> · 安定 ' + (cur.delta >= 0 ? '+' : '') + cur.delta + '</div>' +
+      '<div class="tl-track">' + segs +
+        '<span class="tl-now" style="left:' + pct(focusMin).toFixed(1) + '%"></span>' +
+      '</div>' +
+      (nextTxt ? '<div class="tl-next">' + nextTxt + '</div>' : '') +
+    '</div>';
+  }
+
   function overviewCard(){
     var st = QZD.study.snapshot();
     var ck = st.checkin || { total: 0, done: 0, half: 0, score: 0, allDone: false };
@@ -24,10 +67,13 @@
       '<div class="realm-stats">' +
         '<div class="realm-stat hot"><span>今日专注</span><b><span id="tk-focus">' + st.doneMin + '</span><span class="unit">分</span></b></div>' +
         '<div class="realm-stat"><span>专注次数</span><b><span id="tk-sessions">' + st.sessionCount + '</span><span class="unit">次</span></b></div>' +
-        '<div class="realm-stat' + (st.streak ? ' hot' : '') + '"><span>连续达标</span><b>' +
-          st.streak + '<span class="unit">天</span></b></div>' +
+        /* 12-02 B3 双轨连击：首屏主显「有专注」连击（门槛低），满分连击放 title */
+        '<div class="realm-stat' + (st.streakActive ? ' hot' : '') +
+          '" title="连续满分 ' + (st.streakPerfect || 0) + ' 天"><span>连续勤政</span><b>' +
+          (st.streakActive || 0) + '<span class="unit">天</span></b></div>' +
         '<div class="realm-stat"><span>打卡得分</span><b><span id="tk-checkin">' + ck.done + '/' + ck.total + '</span></b></div>' +
       '</div>' +
+      tierLadderBar() +
       (ck.total ? '<div class="bar" style="margin-top:8px"><i id="tk-checkin-bar" style="width:' + ck.score + '%"></i></div>' : '') +
     '</section>';
   }
@@ -184,7 +230,9 @@
         return '<div class="plan-goal' + (isDone ? ' done' : '') + '">' +
           '<label class="plan-glabel">' +
             '<input type="checkbox" data-plan-toggle="' + g.id + '"' + (isDone ? ' checked' : '') + '>' +
-            '<span>' + esc(g.text) + '</span>' + note +
+            '<span>' + esc(g.text) + '</span>' +
+            (g.rolled ? '<i class="plan-rolled" title="上周顺延（第 ' + g.rolledWeeks + ' 周）">顺延' +
+              (g.rolledWeeks > 1 ? g.rolledWeeks : '') + '</i>' : '') + note +
           '</label>' +
           (mb.total ? '<i class="plan-gbar"><b style="width:' + pct + '%"></b></i>' : '') +
           tools + '</div>';
@@ -550,16 +598,86 @@
     '</div>';
   });
 
-  /* 歇一歇：随时可进的节拍呼吸（不依赖专注状态） */
+  /* 歇一歇：随时可进的微休息（不依赖专注状态） */
   function restCard(){
+    /* 11-26 休息回执：让"真歇过"看得见 */
+    var rs = (QZD.rest && QZD.rest.stats) ? QZD.rest.stats() : { count:0, minutes:0, gainToday:0 };
+    var receipt = rs.count
+      ? ('今日歇 <b>' + rs.count + '</b> 次 · ' + Math.round(rs.minutes) + ' 分钟' +
+         (rs.gainToday ? (' · 回神 +' + rs.gainToday) : ''))
+      : '今日还没歇过 · 歇满 3 分钟回神一次';
     return '<section class="card rest-card">' +
       '<div class="card-head"><span class="card-title">歇 一 歇</span>' +
-        '<span class="card-note">吸 4 秒 · 停 2 秒 · 呼 6 秒</span></div>' +
+        '<span class="card-note">呼吸 · 远眺 · 眼保健操 · 舒展 · 正念听 · 随手写</span></div>' +
       '<div class="rest-card-body">' +
         '<div class="rest-card-ring"><i></i><b>呼</b></div>' +
-        '<div class="rest-card-txt"><p>脑子发热的时候，停下来按节奏呼吸几分钟。不记收益，只管放松。</p>' +
-          '<button type="button" class="btn primary" data-rest-open>进入呼吸</button></div>' +
+        '<div class="rest-card-txt"><p>脑子发热的时候，按节奏歇几分钟。七种法子任选；从奏折里歇下，可一键续回同一折。歇满 3 分钟回神一次（安定 +1，每日封顶 4）。</p>' +
+          '<div class="rest-card-receipt">' + receipt + '</div>' +
+          '<button type="button" class="btn primary" data-rest-open>歇 一 歇</button></div>' +
       '</div>' +
+    '</section>';
+  }
+
+  /* 12-01 收工后分化：双轨解锁，奖励"长时间不中断"的专注。
+     旧版 25/60/120 只看今日总量且门槛偏短；用户要的是长时间专注的正反馈。
+     新口径（config.AFTER_WORK.STEPS）：今日最长单场 ≥ min，或今日总量 ≥ total，满足其一。
+     单场轨道奖励不中断的长专注；总量轨道保留多场短专注的路。
+     纯读取，不改判定。 */
+  function afterWorkOptions(){
+    var st = (QZD.state && QZD.state.study) || {};
+    var AW = (QZD.config && QZD.config.AFTER_WORK) || { BASE:[], STEPS:[] };
+    var target = (QZD.dynasty && QZD.dynasty.targetFor)
+      ? QZD.dynasty.targetFor(QZD.stateIO.todayStr()) : 600;
+    var done = st.doneMin || 0;
+    var longest = st.longestToday || 0;
+    var met = done + 1e-9 >= target;
+    var options = (AW.BASE || []).map(function(x){
+      return { id:x.id, name:x.name, desc:x.desc, goto:x.goto };
+    });
+    var next = null;
+    (AW.STEPS || []).forEach(function(s){
+      var bySession = longest + 1e-9 >= s.min;
+      var byTotal = done + 1e-9 >= s.total;
+      if(bySession || byTotal){
+        options.push({ id:s.id, name:s.name, desc:s.desc, goto:s.goto });
+      }else if(!next){ next = s; }
+    });
+    return { unlocked:options.length > 2, met:met, done:done, longest:longest,
+             target:target, next:next, options:options };
+  }
+
+  function afterWorkCard(){
+    var o = afterWorkOptions();
+    var chips = o.options.map(function(x){
+      return '<button class="chip sm" data-goto="' + x.goto + '" title="' + ESC(x.desc) + '">' +
+        ESC(x.name) + ' →</button>';
+    }).join('');
+    var note = o.met
+      ? '今日事毕 · 已解锁全部玩法'
+      : (o.next
+          ? '下一项「' + o.next.name + '」 · 单场 ' + o.next.min + ' 分或今日 ' + o.next.total + ' 分'
+          : '已解锁 ' + o.options.length + ' 项 · 满勤另有奖励');
+    var sub = '最长单场 ' + Math.round(o.longest) + ' 分 · 今日 ' + Math.round(o.done) +
+      ' / ' + o.target + ' 分';
+    /* 进度条取"单场轨道"与"总量轨道"中更接近的一轨 */
+    var pct = 0;
+    if(o.next){
+      pct = Math.max(o.longest / o.next.min, o.done / o.next.total);
+      pct = Math.max(0, Math.min(100, pct * 100));
+    }
+    var progress = o.next
+      ? '<div class="bar after-work-progress" title="单场或总量满足其一即解锁"><i style="width:' +
+        pct + '%"></i></div>'
+      : '';
+    return '<section class="card after-work-card">' +
+      '<div class="card-head"><span class="card-title">收工之后</span>' +
+        '<span class="card-note">' + note + '</span></div>' +
+      '<div class="card-note">' + sub + '</div>' +
+      progress +
+      '<div class="chip-row">' + chips + '</div>' +
+      (o.met
+        ? '<p class="card-note" style="margin-top:6px">天光尚早，去做点「收工才配做的事」。</p>'
+        : '') +
     '</section>';
   }
 
@@ -569,7 +687,8 @@
     function G(fn){ try { return fn ? fn() : ''; } catch(e){ return ''; } }
     return '<div class="overview-page">' +
       G(OV.actionPanel) +       /* 1. 今日行动（最顶，每天第一件事）*/
-      restCard() +              /* 2. 歇一歇：节拍呼吸放松 */
+      afterWorkCard() +         /* 2. 收工后：达标解锁的分化玩法入口 */
+      restCard() +              /* 3. 歇一歇：节拍呼吸放松 */
       G(OV.quickProgressCard) + /* 3. 速记进展（输入+提交）*/
       G(OV.quickBar) +          /* 4. 网络快捷跳转（web/file/app 三类）*/
     '</div>';
@@ -639,7 +758,34 @@
       '</div>');
     }
 
+    /* 12-02 方向层：本月方向（只展示、可编辑、不计分） */
+    var dirs = (QZD.directions && QZD.directions.current()) || [];
+    var dirBar = '<div class="card dir-bar">' +
+      '<div class="card-head"><span class="card-title">' +
+        (QZD.directions ? QZD.directions.monthKey() : '') + ' 方向</span>' +
+        '<span class="card-note">做这些有没有用 · 不计分</span></div>' +
+      (dirs.length
+        ? '<div class="dir-list">' + dirs.map(function(d, i){
+            return '<span class="dir-item">' + UI.fmt.escape(d) +
+              '<button class="dir-del" data-dir-del="' + i + '" title="删除">×</button></span>';
+          }).join('') + '</div>'
+        : '<p class="card-note">还没定方向。写下 1–3 件这个月真正重要的事。</p>') +
+      '<div class="dir-add-row"><input id="dir-input" maxlength="40" placeholder="例：通过光学期末 / 写完开题">' +
+        '<button class="btn ghost sm" data-dir-add>添一条</button></div>' +
+      /* 12-02 周回顾 + 成就：纯读聚合，不采集新数据 */
+      (function(){
+        if(!QZD.achievements) return '';
+        var wk = QZD.achievements.lastWeek();
+        var ach = QZD.achievements.unlocked();
+        return '<div class="dir-foot">' + UI.fmt.escape(wk.text) +
+          (ach.length ? ' · 成就 ' + ach.length + '/' + QZD.achievements.defs().length +
+            '（' + ach.map(function(a){ return UI.fmt.escape(a.name); }).join('、') + '）' : '') +
+          '</div>';
+      })() +
+    '</div>';
+
     return '<div class="overview-page">' +
+      dirBar +
       /* 主卡：开始专注 */
       '<div class="card" style="text-align:center;padding:28px">' +
         '<div style="font-size:14px;color:var(--ink-muted);margin-bottom:6px">今日专注</div>' +
@@ -690,6 +836,22 @@
 
   /* ---------- 事件 ---------- */
   document.addEventListener('click', function(e){
+    /* 12-02 方向层：添一条 / 删一条 */
+    if(e.target.closest('[data-dir-add]')){
+      var inp = document.getElementById('dir-input');
+      if(!QZD.directions || !inp) return;
+      if(!inp.value.trim()){ UI.toast('先写点什么'); return; }
+      QZD.directions.add(inp.value);
+      UI.onStateChanged();
+      return;
+    }
+    var dd = e.target.closest('[data-dir-del]');
+    if(dd){
+      if(!QZD.directions) return;
+      QZD.directions.remove(parseInt(dd.getAttribute('data-dir-del'), 10));
+      UI.onStateChanged();
+      return;
+    }
     /* 今日勤政页内分栏 */
     var tt = e.target.closest('[data-ttab]');
     if(tt){
@@ -929,4 +1091,6 @@
       UI.onStateChanged();
     }
   });
+  /* 11-29 收工后分化入口（供测试/调试，纯读取） */
+  UI.afterWorkOptions = afterWorkOptions;
 })();

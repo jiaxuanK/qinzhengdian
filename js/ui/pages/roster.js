@@ -27,10 +27,14 @@
   }
 
   function tabsRow(){
+    /* 12-02 方案4：异闻录入口（不加一级导航，从名册进） */
+    var codexBtn = QZD.bloodCodex
+      ? '<button class="tab tab-codex" data-open-codex title="血脉图鉴 · 异象与终章">异闻录</button>'
+      : '';
     return '<div class="tab-row">' + TABS.map(function(t){
       return '<button class="tab' + (t.id === activeTab ? ' active' : '') + '" data-mtab="' + t.id + '">' +
         t.name + '</button>';
-    }).join('') + '</div>';
+    }).join('') + codexBtn + '</div>';
   }
 
   /* ---------- 名臣 ---------- */
@@ -39,9 +43,15 @@
     var fielded = QZD.ministers.fieldedCount();
     var war = QZD.ministers.warBonus();
     var idle = list.filter(function(m){ return !m.fielded; }).length;
+    /* 11-29 今日国势：告诉玩家"今天该带什么样的人"，让三席成为取舍 */
+    var dm = QZD.ministers.dayModifier ? QZD.ministers.dayModifier() : null;
+    var dayBanner = (dm && dm.note)
+      ? '<div class="minister-daybanner">今日国势 · ' + UI.fmt.escape(dm.note) +
+        '　（用兵 ×' + dm.war + ' · 理政 ×' + dm.gov + '）</div>' : '';
     return '<section class="card">' +
       '<div class="card-head"><span class="card-title">名 册</span>' +
       '<span class="card-note">上阵最多 ' + M.FIELD_SLOTS + ' 人</span></div>' +
+      dayBanner +
       '<div class="realm-stats">' +
         '<div class="realm-stat"><span>在朝名臣</span><b>' + list.length + '</b></div>' +
         '<div class="realm-stat"><span>上阵</span><b>' + fielded + ' / ' + M.FIELD_SLOTS + '</b></div>' +
@@ -109,6 +119,12 @@
     var originBadge = ob
       ? ' <span class="badge rank" title="' + UI.fmt.escape(ob.desc || '') + '">' +
           UI.fmt.escape(ob.label || m.origin) + '</span>' : '';
+    /* 11-29 当日国势：有效三维与权重提示，让"带谁上阵"成为决策 */
+    var dm = QZD.ministers.dayModifier ? QZD.ministers.dayModifier() : { war:1, gov:1, note:'' };
+    var eff = QZD.ministers.effective ? QZD.ministers.effective(m) : m;
+    var mod = (Math.abs(dm.war - 1) > 1e-6 || Math.abs(dm.gov - 1) > 1e-6)
+      ? '<div class="talent-daymod">今日 · 用兵 ×' + dm.war + ' 理政 ×' + dm.gov +
+        (dm.note ? ' · ' + UI.fmt.escape(dm.note) : '') + '</div>' : '';
 
     return '<div class="talent-card' + (m.fielded ? ' fielded' : '') + '">' +
       '<div class="portrait-wrap">' + QZD.portrait.svg(m.id, m.name) + '</div>' +
@@ -118,12 +134,13 @@
           originBadge +
           (m.fielded ? ' <span class="badge ok">上阵中</span>' : '') + '</div>' +
         '<div class="attr-row">' +
-          attrItem('用兵', m.war, 'war') +
-          attrItem('理政', m.gov, 'gov') +
-          attrItem('文采', m.lit, 'lit') +
+          attrItem('用兵', eff.war, 'war') +
+          attrItem('理政', eff.gov, 'gov') +
+          attrItem('文采', eff.lit, 'lit') +
         '</div>' +
-        '<div class="talent-foot">上阵加成 · 战力 +' + UI.fmt.num((m.war || 0) * M.WAR_PER_POINT) +
-          ' · 贡赋 +' + (Math.round((m.gov || 0) * M.GOV_PER_POINT * 1000) / 10).toFixed(1) + '%</div>' +
+        mod +
+        '<div class="talent-foot">上阵加成 · 战力 +' + UI.fmt.num((eff.war || 0) * M.WAR_PER_POINT) +
+          ' · 贡赋 +' + (Math.round((eff.gov || 0) * M.GOV_PER_POINT * 1000) / 10).toFixed(1) + '%</div>' +
       '</div>' +
       '<div class="talent-action">' + action +
         '<button class="btn ghost" data-gift="minister:' + m.id + '">赏 赐</button>' +
@@ -236,10 +253,18 @@
       /* 合并一屏：次晨/隔日/喜讯作为幕后内容交给大屏演完，不再另弹过场窗 */
       var curtains = (QZD.story && QZD.story.sleepCurtains)
         ? QZD.story.sleepCurtains(res) : { morning:'', after:'', goodNews:'' };
+      /* 11-29 沉浸：侍寝大屏也随时辰上光影、按浓度轻轻推近（纯呈现） */
+      var immMood = (QZD.story && QZD.story.moodOf)
+        ? QZD.story.moodOf(hourNow,
+            (QZD.formulas && QZD.formulas.intimacyOf)
+              ? QZD.formulas.intimacyOf(res.consort).index : 0)
+        : null;
       UI.favorScreen(res.consort, res.dialogue, {
         scenes: scenes, morning: curtains.morning,
         after: curtains.after, goodNews: curtains.goodNews,
-        labels: curtains.labels
+        labels: curtains.labels,
+        mood: immMood && immMood.enabled ? immMood.band : '',
+        lens: immMood && immMood.enabled ? immMood.scale : 0
       });
       /* 喜讯 toast 保留（大屏里也有喜讯幕，双重反馈无妨） */
       if(res.success) UI.toast('喜讯 · 「' + res.consort.name + '」有孕');
@@ -248,6 +273,78 @@
     }
     UI.onStateChanged();
   }
+  /* 12-02 一起练：选成长项目 → 她陪着一同练（立绘+计时）→ 收工记成果。
+     私人成长：不花勤政钱粮、不给国库三资源；亲近收工才给（暂离五成，见 pomodoro），
+     成长记在我的次数/时长/作品 + 她的才艺点。 */
+  function openJointPractice(c){
+    var JP = QZD.jointPractice, CFG = QZD.config.JOINT_PRACTICE || {};
+    if(!JP || !JP.enabled()) return;
+    var opts = JP.orderedOptions();
+    var stat = JP.stats();
+    var byId = {};
+    stat.items.forEach(function(x){ byId[x.id] = x; });
+    /* 12-02 一起练是私人成长：不花勤政/国库，亲近走 grantAffection，
+       不碰 summon 的受孕链路，也不被才艺 minTier 卡。 */
+    var cost = 0;
+    /* 12-02 按类型分组：每类标出「她同练的才艺」 */
+    var groups = JP.grouped();
+    var pickedIds = (QZD.state.settings.hobbies || []);
+    var rows = groups.map(function(g){
+      var items = g.items.map(function(h){
+        var s = byId[h.id] || { count:0, minutes:0 };
+        var picked = pickedIds.indexOf(h.id) >= 0;
+        var herSkill = JP.skillForType(g.id, c);
+        return '<button class="pick-row joint-opt" data-jp="' + UI.fmt.escape(h.id) + '">' +
+          '<span class="pick-name">' + UI.fmt.escape(h.name) +
+            (picked ? '<small class="card-note"> · 你的爱好</small>' : '') + '</span>' +
+          '<span class="pick-sub">' + UI.fmt.escape(h.desc) +
+            ' · 已练 ' + s.count + ' 次 / ' + s.minutes + ' 分' +
+            (herSkill ? ' · 她同练「' + UI.fmt.escape(herSkill) + '」' : '') + '</span></button>';
+      }).join('');
+      return '<div class="joint-group">' +
+        '<div class="joint-ghead" style="border-color:' + UI.fmt.escape(g.color || '') + '">' +
+          '<b>' + UI.fmt.escape(g.name) + '</b><span>' + UI.fmt.escape(g.desc) + '</span></div>' +
+        items + '</div>';
+    }).join('');
+    var m1 = UI.modal({
+      title: '与「' + UI.fmt.escape(c.name) + '」一起练',
+      body: '<div class="joint-body">' +
+        '<p class="card-note" style="margin:0 0 8px">选一样想练的事，她陪你一同练、自己也长进。' +
+        '不花勤政钱粮——留下的是你和她的长进。</p>' +
+        '<div class="joint-opts">' + rows + '</div></div>',
+      ok: false, cancelText: '算了', wide: true
+    });
+    m1.root.addEventListener('click', function(ev){
+      var b = ev.target.closest && ev.target.closest('[data-jp]');
+      if(!b) return;
+      var hid = b.getAttribute('data-jp');
+      var h = JP.hobbyOf(hid);
+      if(!h) return;
+      m1.close();
+      if(QZD.pomodoro && QZD.pomodoro.isActive && QZD.pomodoro.isActive()){
+        UI.toast('已有专注正在进行 · 先收工再来一起练'); return;
+      }
+      /* 第二层：确认开场（不是立刻记成果）——像奏折专注一样，带她立绘计时，
+         收工时再按实际时长记进度、她加才艺点、填一句成果。 */
+      var m2 = UI.modal({
+        title: '一同练 · ' + UI.fmt.escape(h.name),
+        body: '<p class="card-note" style="margin:0 0 8px">' + UI.fmt.escape(h.line) + '</p>' +
+          '<p class="today-line">正计时：她陪着你，做完点「完成并退出」按实际时长结算。</p>' +
+          '<p class="card-note">她同练「' + UI.fmt.escape(JP.skillForType(h.type, c) || '才艺') +
+          '」· 不花勤政钱粮 · 收工才计亲近（暂离只算五成）</p>',
+        ok: true, okText: '开始一同练', cancelText: '再想想',
+        onOk: function(){
+          /* 亲近改收工才给（放弃给五成）——开场不给，中途暂离不白拿 */
+          var res = QZD.pomodoro.startJoint(hid, c.id);
+          if(!res.ok){ UI.toast(res.error); return false; }
+          UI.toast('与' + c.name + '一同练 · ' + h.name + ' · 她已在旁陪着');
+          UI.onStateChanged();
+          return true;
+        }
+      });
+    });
+  }
+
   function confirmSleep(c, mid, mode){
     var rate = Math.round(QZD.harem.rateOf(c) * 100);
     var costQin = QZD.harem.summonCostOf(c, mode);   /* 侍寝按 costMult 计价 */
@@ -846,6 +943,39 @@
     return main + retiredPrincesPanel();
   }
 
+  /* 12-02 方案4：异闻录弹窗——已遇血脉 / 异象格进度 / 终章分叉。
+     未遇的只显示「未遇」，不泄露 sign 与天赋；不点破身份。 */
+  function openCodex(){
+    if(!QZD.bloodCodex) return;
+    var es = QZD.bloodCodex.entries();
+    var seen = es.filter(function(e){ return e.seen; }).length;
+    var rows = es.map(function(e){
+      return '<div class="codex-row' + (e.seen ? ' seen' : '') + '">' +
+        '<div class="codex-name">' + UI.fmt.escape(e.name) +
+          (e.owned ? '<span class="codex-owned">在宫</span>' : '') + '</div>' +
+        '<div class="codex-detail">' +
+          (e.seen ? UI.fmt.escape(e.sign) + ' · ' + UI.fmt.escape(e.talent)
+                  : '未遇 · ？？') +
+        '</div>' +
+        '<div class="codex-prog">异象 ' + e.lit + '/' + e.total + '</div>' +
+      '</div>';
+    }).join('');
+    var ends = QZD.bloodCodex.endings().map(function(g){
+      return '<span class="codex-end' + (g.unlocked ? ' on' : '') + '">' +
+        (g.unlocked ? UI.fmt.escape(g.name) : '未启') + '</span>';
+    }).join('');
+    UI.modal({
+      title: '异闻录 · 血脉',
+      body: '<div class="codex-wrap">' +
+        '<div class="card-note">已遇 ' + seen + '/' + es.length +
+          ' 种 · 异象 ' + QZD.bloodCodex.omensCount() + ' 段 · 只记现象，不点破来处。</div>' +
+        '<div class="codex-list">' + rows + '</div>' +
+        '<div class="codex-ends">终章分叉：' + ends + '</div>' +
+      '</div>',
+      ok: false, cancelText: '合上'
+    });
+  }
+
   function render(){
     var body;
     if(activeTab === 'consorts'){
@@ -935,6 +1065,12 @@
           UI.renderPage();
         }
       });
+      return;
+    }
+
+    /* 12-02 方案4：异闻录弹窗 */
+    if(e.target.closest('[data-open-codex]')){
+      openCodex();
       return;
     }
 
@@ -1364,16 +1500,23 @@
               QZD.harem.summonCostOf(mc, sm) +
               (sl.locked ? ' · 未解锁：' + UI.fmt.escape(sl.why) : '') + '</span></button>';
         }
-        rows += '<button class="pick-row" data-mode="arts"' + (al.locked ? ' disabled' : '') + '>' +
+        /* 12-02 才艺入口改为「一起练」：主语是玩家，她陪着一同练，两人都成长 */
+        var JP = QZD.jointPractice;
+        var jpOn = JP && JP.enabled && JP.enabled();
+        rows += '<button class="pick-row" data-mode="' + (jpOn ? 'joint' : 'arts') + '"' +
+          ((jpOn ? false : al.locked) ? ' disabled' : '') + '>' +
           '<span class="pick-name">' +
-            (art ? (art.trait && art.trait !== '-' ? '才 艺 · ' + UI.fmt.escape(art.name)
-                                                   : '相 处 · ' + UI.fmt.escape(art.name))
-                 : '相 处') +
-            ' <small class="card-note">（按她的特质）</small></span>' +
+            (jpOn ? '一 起 练 <small class="card-note">（一同练才艺 · 都成长）</small>'
+                  : (art ? (art.trait && art.trait !== '-' ? '才 艺 · ' + UI.fmt.escape(art.name)
+                                                           : '相 处 · ' + UI.fmt.escape(art.name))
+                         : '相 处')) +
+          '</span>' +
           '<span class="pick-sub">' +
-            (art ? UI.fmt.escape(art.desc) + ' · 耗勤政 ' + QZD.harem.summonCostOf(mc, art) +
-                   (al.locked ? ' · 未解锁：' + UI.fmt.escape(al.why) : '')
-                 : '暂无可用') +
+            (jpOn
+              ? '你选一样成长的事，她陪你一同练 · 不花勤政钱粮'
+              : (art ? UI.fmt.escape(art.desc) + ' · 耗勤政 ' + QZD.harem.summonCostOf(mc, art) +
+                       (al.locked ? ' · 未解锁：' + UI.fmt.escape(al.why) : '')
+                     : '暂无可用')) +
           '</span></button>';
       }else{
         rows = allModes.map(function(m){
@@ -1395,7 +1538,9 @@
           QZD.harem.summonCostOf(mc, allModes.filter(function(x){ return x.sleep; })[0]) +
           '（×2），日常陪伴更省。' +
           (COMPACT
-            ? '侍寝会先确认再行；才艺按她的特质自动选（选秀时已定）。'
+            ? (QZD.jointPractice && QZD.jointPractice.enabled && QZD.jointPractice.enabled()
+                ? '侍寝会先确认再行；「一起练」由你选成长的事，她陪你一同练。'
+                : '侍寝会先确认再行；才艺按她的特质自动选（选秀时已定）。')
             : '侍寝在末项，点选后会先确认再行。') + '</p>' +
           '<div style="max-height:320px;overflow:auto">' + rows + '</div>',
         ok: false, cancelText: '改日'
@@ -1404,6 +1549,14 @@
         var b = ev.target.closest && ev.target.closest('[data-mode]');
         if(!b || b.disabled) return;
         var mid = b.getAttribute('data-mode');
+        /* 12-02 一起练：选我的一件成长性爱好 → 她陪着一同练 → 填一句成果 → 记进度 */
+        if(mid === 'joint'){
+          var JP = QZD.jointPractice;
+          if(!JP || !JP.enabled()){ UI.toast('一起练暂未开放'); return; }
+          mm.close();
+          openJointPractice(mc);
+          return;
+        }
         /* 才艺入口：按她的特质直接执行，不再随机、不再让玩家挑 */
         if(mid === 'arts'){
           var pickArt = herArt() || generalArt();

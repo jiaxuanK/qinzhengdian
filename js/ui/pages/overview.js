@@ -433,7 +433,9 @@
       '</div>' +
       '<div class="emp-info">' +
         '<div class="emp-head">' +
-          '<span class="emp-name">' + UI.fmt.escape(s.meta.emperorName) + '</span>' +
+          '<span class="emp-name">' +
+            UI.fmt.escape((QZD.titles && QZD.titles.current) ? QZD.titles.current().title : s.meta.emperorName) +
+          '</span>' +
           '<span class="emp-dims">' + dims + '</span>' +
         '</div>' +
         /* 6 项数值合并到同一网格：桌面 3 列×2 行、手机也 3 列×2 行，

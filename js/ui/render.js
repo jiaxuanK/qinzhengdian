@@ -27,10 +27,13 @@
     pages[gid] = function(){
       var cur = groupTab[gid];
       var bar = '<div class="tab-row wrap page-tabs">' + tabs.map(function(t){
-        return '<button class="tab' + (t.id === cur ? ' active' : '') +
-          '" data-gtab="' + t.id + '">' +
+        /* 12-01 门禁角标：未解锁的深玩法 tab 标锁，点进去由 UI.show 拦截并说明门槛 */
+        var locked = QZD.gates && QZD.gates.isUnlocked && !QZD.gates.isUnlocked(t.id);
+        return '<button class="tab' + (t.id === cur ? ' active' : '') + (locked ? ' tab-locked' : '') +
+          '" data-gtab="' + t.id + '"' + (locked ? ' title="未开放 · 需更多专注"' : '') + '>' +
           (t.icon && QZD.icons ? QZD.icons.span(t.icon, 'tab-icon') : '') +
-          '<span>' + t.name + '</span></button>';
+          '<span>' + t.name + '</span>' + (locked ? '<i class="tab-lock">锁</i>' : '') +
+          '</button>';
       }).join('') + '</div>';
       var fn = pages[cur];
       return bar + (fn ? fn() : '<div class="empty">页面不存在</div>');
@@ -141,6 +144,13 @@
 
   UI.show = function(id){
     if(PAGE_ALIAS[id]) id = PAGE_ALIAS[id];
+    /* 12-01 深玩法门禁：未达专注门槛的模块不可进入（导航/快捷入口均汇入此函数）。
+       锁的是具体 tab id（court/conquest/treasure 等），不是一级分组。 */
+    if(QZD.gates && QZD.gates.isUnlocked && !QZD.gates.isUnlocked(id)){
+      var info = QZD.gates.lockInfo ? QZD.gates.lockInfo(id) : null;
+      if(info && QZD.ui.toast) QZD.ui.toast('「' + info.name + '」尚未开放 · ' + info.text);
+      return;
+    }
     /* 子页 → 先切到所属分组的对应标签 */
     if(groupOf[id]){
       var g = groupOf[id];
@@ -265,24 +275,31 @@
 
   UI.renderPage = function(){
     var root = document.getElementById('page-root');
-    var fn = pages[current];
+    /* 12-01 整页兜底：此前只有页面函数在 try 内，场景横幅/图标装饰/挂载钩子在包外 ——
+       它们任何一处抛异常都会让 renderPage 直接死掉，#page-root 保持空白且无报错文字。
+       现在整页一个 try，异常直接显示在页面上（F12 被禁用时这是唯一证据）。 */
     try {
+      var fn = pages[current];
       var html = fn ? fn() : '<div class="empty">页面不存在</div>';
+      /* 11-19 场景横幅：三个一级页面顶部各一条（金銮殿/御书房/舆图），
+         金銮殿随时辰换色；纯 SVG + CSS，热区点击由 scenes.js 委托处理。 */
+      var banner = (QZD.scenes && QZD.scenes.banner) ? QZD.scenes.banner(current) : '';
+      if(!root) return;
+      root.innerHTML = banner + html;
+      decorateTitles(root);
+      decorateButtons(root);
+      watchPortraits(root);
+      var key = currentKey();
+      if(hooks[current]) hooks[current](root);
+      else if(key !== current && hooks[key]) hooks[key](root);
     } catch(e){
       console.error('[renderPage]', current, '->', currentKey(), e);
-      var html = '<div class="empty">渲染出错：' + (e && e.message || e) + '</div>';
+      if(root){
+        root.innerHTML = '<div class="empty" style="border:2px solid #b3542e;padding:16px;line-height:1.8">' +
+          '页面渲染出错：' + String((e && e.message) || e) +
+          '<br><span class="card-note">请把这段文字截图发给 AI（按 F12 或 Ctrl+Shift+I 也能看到控制台）。</span></div>';
+      }
     }
-    if(!root) return;
-    /* 11-19 场景横幅：三个一级页面顶部各一条（金銮殿/御书房/舆图），
-       金銮殿随时辰换色；纯 SVG + CSS，热区点击由 scenes.js 委托处理。 */
-    var banner = (QZD.scenes && QZD.scenes.banner) ? QZD.scenes.banner(current) : '';
-    root.innerHTML = banner + html;
-    decorateTitles(root);
-    decorateButtons(root);
-    watchPortraits(root);
-    var key = currentKey();
-    if(hooks[current]) hooks[current](root);
-    else if(key !== current && hooks[key]) hooks[key](root);
   };
 
   UI.current = function(){ return current; };
@@ -340,6 +357,8 @@
   /* ---------- 弹窗 ---------- */
   UI.modal = function(opts){
     opts = opts || {};
+    /* 11-29 沉浸氛围 class：白名单，避免任意字符串进 class */
+    var mood = opts.mood && /^(dawn|day|dusk|night)$/.test(opts.mood) ? opts.mood : '';
     var mask = document.createElement('div');
     mask.className = 'modal-mask';
 
@@ -349,7 +368,7 @@
       : '<button class="btn ghost" data-modal-cancel>' + (opts.cancelText || '关闭') + '</button>';
 
     mask.innerHTML =
-      '<div class="dialog' + (opts.wide ? ' wide' : '') + '" role="dialog">' +
+      '<div class="dialog' + (opts.wide ? ' wide' : '') + (mood ? ' mood-' + mood : '') + '" role="dialog">' +
         '<h3 class="dialog-title">' + (opts.title || '') + '</h3>' +
         '<div class="dialog-body">' + (opts.body || '') + '</div>' +
         '<div class="dialog-foot">' + foot + '</div>' +
@@ -500,8 +519,16 @@
       if(opts.goodNews) curtains.push({ label: '喜讯', text: opts.goodNews });
     }
     var curtainIdx = 0;
+    /* 11-29 沉浸：侍寝大屏也随时辰上光影。mood 由 story 传，白名单防注入。 */
+    var mood = opts.mood && /^(dawn|day|dusk|night)$/.test(opts.mood) ? opts.mood : '';
+    var lens = (typeof opts.lens === 'number' && opts.lens > 0 && opts.lens < 1.5)
+      ? opts.lens : 0;
+    var lensStyle = lens ? ' style="--lens:' + lens + '"' : '';
     var mask = document.createElement('div');
-    mask.className = 'favor-mask';
+    mask.className = 'favor-mask' + (mood ? ' mood-' + mood : '');
+    /* 11-29 环境音：侍寝大屏开启即按当前时辰配音景（用户手势内，可出声） */
+    if(QZD.ambience && mood && QZD.ambience.isEnabled && QZD.ambience.isEnabled())
+      QZD.ambience.playForMood ? QZD.ambience.playForMood(mood) : QZD.ambience.playForBand(mood);
     var portraitHtml = consort.video
       ? QZD.portrait.video(consort.video, consort.name)
       : QZD.portrait.svg(consort.id, consort.name,
@@ -524,7 +551,7 @@
       '<div class="favor-screen" role="dialog" aria-modal="true">' +
         '<div class="favor-portrait" data-favor-portrait title="' +
           (hasPoses ? '轻点立绘，跳下一幕并换姿态' : '轻点立绘，换一句') + '">' +
-          '<div class="favor-pic">' + portraitHtml + '</div>' +
+          '<div class="favor-pic' + (lens ? ' story-lens' : '') + '"' + lensStyle + '>' + portraitHtml + '</div>' +
           '<div class="favor-scrim"></div>' +
           poseHtml +
           '<div class="favor-overlay">' +
@@ -680,6 +707,11 @@
         if(bb && bb.__typer) clearInterval(bb.__typer);
         var sc = mask.querySelector('[data-favor-scene]');
         if(sc) sc.classList.remove('scene-in');
+        if(QZD.ambience && QZD.ambience.stop) QZD.ambience.stop();
+        /* 12-01 关大屏后释放占用并恢复主界面音景，避免"侍寝一次后全程无声" */
+        if(QZD.ambience && QZD.ambience.releaseHold) QZD.ambience.releaseHold();
+        if(QZD.ambience && QZD.ambience.isArmed && QZD.ambience.isArmed() &&
+           QZD.ambience.playForNow) QZD.ambience.playForNow();
         if(mask.parentNode) mask.parentNode.removeChild(mask);
         return;
       }

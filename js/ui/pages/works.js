@@ -91,11 +91,15 @@
       '<p class="page-foot" style="margin-top:8px">营造即时扣金钱与国力，等级越高造价越高；贡赋加成与名臣理政加成叠乘。</p>' +
     '</section>';
 
-    return head + '<section class="card">' +
-      '<div class="card-head"><span class="card-title">工 程 营 造</span>' +
-      '<span class="card-note">共 ' + W.ITEMS.length + ' 项 · 每项最高 ' + W.MAX_LEVEL + ' 级</span></div>' +
-      '<div class="work-list">' + W.ITEMS.map(itemCard).join('') + '</div>' +
-    '</section>';
+    /* 12-01 营造地图：取代原来的工程卡片列表；地图模块未加载时回退列表防空白 */
+    var map = (QZD.worksMap && QZD.worksMap.render) ? QZD.worksMap.render() : '';
+    return head + (map || (
+      '<section class="card">' +
+        '<div class="card-head"><span class="card-title">工 程 营 造</span>' +
+        '<span class="card-note">共 ' + W.ITEMS.length + ' 项 · 每项最高 ' + W.MAX_LEVEL + ' 级</span></div>' +
+        '<div class="work-list">' + W.ITEMS.map(itemCard).join('') + '</div>' +
+      '</section>'
+    ));
   });
 
   document.addEventListener('click', function(e){

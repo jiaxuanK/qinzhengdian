@@ -222,9 +222,13 @@
 
   /* 11-19 消耗回路：每次出征后磨损所有上阵名臣。
      用兵/理政各 −TOUR_WEAR（下限0）、任期 −1；任期用尽或用兵归 0 → 自动致仕归乡。
-     文采不消耗（入朝时已一次性换声望，无可二次收费）。 */
-  function wearFromSortie(){
-    var worn = [], retired = [], wear = M.WEAR_PER_SORTIE || 10;
+     文采不消耗（入朝时已一次性换声望，无可二次收费）。
+     11-29：mult 为策略磨损倍率（强攻1.5/稳攻0.5/离间0不遣臣）；不传=1 兼容旧调用。 */
+  function wearFromSortie(mult){
+    var worn = [], retired = [];
+    var factor = (typeof mult === 'number' && mult >= 0) ? mult : 1;
+    var wear = (M.WEAR_PER_SORTIE || 10) * factor;
+    if(wear <= 0) return { ok:true, worn:[], retired:[], skipped:true };
     fielded().forEach(function(m){
       /* 旧档名臣无任期：首次磨损时补初始化，避免永远不耗尽 */
       if(typeof m.tourLeft !== 'number') m.tourLeft = M.TOUR_LIMIT || 8;
@@ -245,10 +249,34 @@
     return { ok:true, worn:worn, retired:retired };
   }
 
+  /* 11-29 当日国势：不同局势需要不同的人，让三席有取舍。
+     只返回"有效值"与权重，不改存档基础三维；缺国势数据回退 calm。 */
+  function dayModifier(){
+    var D = M.DAY_MODIFIER || {};
+    /* 无国势数据（旧档/测试桩）＝中性权重，不改老数值；真实游戏 dynasty 恒在，照常生效 */
+    if(!D.ENABLED || !QZD.state.dynasty || !QZD.state.dynasty.level)
+      return { level:'', war:1, gov:1, note:'' };
+    var level = QZD.state.dynasty.level;
+    var w = (D.BY_LEVEL && D.BY_LEVEL[level]) || {};
+    return { level:level, war:(typeof w.war === 'number' ? w.war : 1),
+             gov:(typeof w.gov === 'number' ? w.gov : 1), note:w.note || '' };
+  }
+  /* 名臣的"今日有效三维"——基础值 × 当日权重（四舍五入，下限0）。
+     文采不参与（一次性入朝已换声望）。用于展示与加成，不动存档。 */
+  function effective(m){
+    var w = dayModifier();
+    return { war:Math.max(0, Math.round((m.war || 0) * w.war)),
+             gov:Math.max(0, Math.round((m.gov || 0) * w.gov)),
+             lit:m.lit || 0 };
+  }
+
   QZD.ministers = {
     list: ministers,
     fielded: fielded,
     wearFromSortie: wearFromSortie,
+    /* 11-29 当日国势取舍 */
+    dayModifier: dayModifier,
+    effective: effective,
     fieldedCount: function(){ return fielded().length; },
     slots: M.FIELD_SLOTS,
     pending: function(){ return keju().candidates; },

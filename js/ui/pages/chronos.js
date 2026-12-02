@@ -13,7 +13,8 @@
   function savedView(){
     var s = QZD.state && QZD.state.settings;
     var v = s && s.chronosView;
-    var ok = ['hour', 'subject', 'trend', 'grid', 'timeline', 'heat'];
+    var ok = ['hour', 'subject', 'trend', 'grid', 'timeline', 'heat', 'rhythm'];
+    /* 12-02 新增 rhythm：时段效率（消费 eventLog）*/
     return ok.indexOf(v) >= 0 ? v : 'hour';
   }
   var view = savedView();   /* 'hour'|'subject'|'trend'|'grid'|'timeline'|'heat' */
@@ -172,6 +173,7 @@
       '<button class="chip' + (view === 'timeline' ? ' active' : '') + '" data-chronos-view="timeline">今日时间轴</button>' +
       '<button class="chip' + (view === 'trend' ? ' active' : '') + '" data-chronos-view="trend">趋势与目标</button>' +
       '<button class="chip' + (view === 'heat' ? ' active' : '') + '" data-chronos-view="heat">专注热历</button>' +
+      '<button class="chip' + (view === 'rhythm' ? ' active' : '') + '" data-chronos-view="rhythm">时段效率</button>' +
     '</div>';
   }
 
@@ -1609,6 +1611,63 @@
            ex.toFixed(2) + ' ' + ey.toFixed(2);
   }
 
+  /* 12-02 时段效率：消费 study.eventLog，看一周里哪个时段最能干。
+     ★ 工作专注(focus_minutes)与爱好培养(joint_minutes)分开核算、双色标记：
+       - 峰值/「最出活时段」只对工作专注计算（10h 目标口径）；
+       - 爱好培养单独一小段柱，不混进工作柱高，图例写清楚。
+     这样这张图不会把"写日记/陪妃子练"伪装成工作产出。 */
+  function rhythmPanel(){
+    var st = QZD.state.study || {};
+    var log = Array.isArray(st.eventLog) ? st.eventLog : [];
+    var cut = Date.now() - 7 * 24 * 3600 * 1000;   /* 最近 7 天 */
+    var work = new Array(24).fill(0), joy = new Array(24).fill(0);
+    var workCnt = new Array(24).fill(0), joyCnt = new Array(24).fill(0);
+    var workTotal = 0, joyTotal = 0, first = 0;
+    log.forEach(function(e){
+      if(!e || (e.type !== 'focus_minutes' && e.type !== 'joint_minutes')) return;
+      var ts = Number(e.ts) || 0;
+      if(ts < cut) return;
+      var h = Number(e.h);
+      if(!(h >= 0 && h <= 23)) return;
+      var m = Number(e.min) || 0, isJoy = e.type === 'joint_minutes';
+      if(isJoy){ joy[h] += m; joyCnt[h]++; joyTotal += m; }
+      else { work[h] += m; workCnt[h]++; workTotal += m; }
+      if(!first || ts < first) first = ts;
+    });
+    if(!workTotal && !joyTotal){
+      return '<div class="card-note">还没有近 7 天的专注记录。完成几场后，这里会告诉你哪个时段最出活。</div>';
+    }
+    var peak = 0;
+    for(var i=1;i<24;i++) if(work[i] > work[peak]) peak = i;
+    /* 柱高按两类各自的最大值归一：工作柱看左轴，爱好段贴在旁边不抬高工作柱 */
+    var maxWork = Math.max.apply(null, work) || 1;
+    var maxJoy = Math.max.apply(null, joy) || 1;
+    var bars = work.map(function(v, h){
+      var wpct = Math.round(v / maxWork * 100);
+      var jpct = Math.round(joy[h] / maxJoy * 100);
+      var isPeak = h === peak;
+      return '<div class="rh-col" title="' + h + '点 · 工作 ' + Math.round(v) + ' 分/' + workCnt[h] +
+        ' 场 · 爱好 ' + Math.round(joy[h]) + ' 分/' + joyCnt[h] + ' 场">' +
+        '<span class="rh-joy" style="height:' + Math.max(2, jpct) + '%"></span>' +
+        '<div class="rh-bar' + (isPeak ? ' peak' : '') + '" style="height:' + Math.max(2, wpct) + '%"></div>' +
+        '<span class="rh-lb' + (isPeak ? ' peak' : '') + '">' + h + '</span>' +
+      '</div>';
+    }).join('');
+    var spanDays = Math.max(1, Math.ceil((Date.now() - first) / (24*3600*1000)));
+    var peakLine = workTotal
+      ? '工作最出活的时段是 <b>' + peak + ':00–' + ((peak+1)%24) + ':00</b>（' +
+        Math.round(work[peak]) + ' 分 / ' + workCnt[peak] + ' 场）。'
+      : '近 7 天还没有工作专注记录。';
+    return '<div class="rh-wrap">' +
+      '<div class="rh-legend"><span class="lg-work">■ 工作专注 ' + Math.round(workTotal) +
+        ' 分（计入 10h）</span><span class="lg-joy">■ 爱好培养 ' + Math.round(joyTotal) +
+        ' 分（不计入）</span></div>' +
+      '<div class="rh-chart">' + bars + '</div>' +
+      '<div class="rh-note">近 ' + spanDays + ' 天 · ' + peakLine +
+        '柱高＝该时段累计分钟，不是场数；两类分开算，互不影响。</div>' +
+    '</div>';
+  }
+
   function todayTimeline(){
     var st = QZD.state.study || {};
     var k = dateKey(new Date());
@@ -1928,6 +1987,14 @@
       '</section>' + managePanel();
     }
 
+    if(view === 'rhythm'){
+      return '<section class="card">' +
+        '<div class="card-head"><span class="card-title">时段效率</span>' +
+          '<span class="card-note">近 7 天 · 哪个时段最出活</span></div>' +
+        switchBar() + focusCard() + rhythmPanel() +
+      '</section>' + managePanel();
+    }
+
     if(view === 'subject'){
       var bd = QZD.study.subjectBreakdown();
       return '' +
@@ -2162,4 +2229,18 @@
       if(b) b.click();
     }
   });
+
+  /* 12-02 供全局快捷键调用：切视图并记住（合法视图与 savedView 白名单一致） */
+  UI.chronos = UI.chronos || {};
+  UI.chronos.setView = function(v){
+    var ok = ['hour','subject','trend','grid','timeline','heat','rhythm'];
+    if(ok.indexOf(v) < 0) return false;
+    view = v;
+    if(QZD.state && QZD.state.settings){
+      QZD.state.settings.chronosView = v;
+      if(QZD.stateIO && QZD.stateIO.save) QZD.stateIO.save();
+    }
+    if(document.getElementById('chronos') || document.querySelector('[data-chronos-view]')) refreshChronos();
+    return true;
+  };
 })();

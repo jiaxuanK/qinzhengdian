@@ -234,6 +234,9 @@
     L.streak = (L.lastDate === yesterday) ? (L.streak || 0) + 1 : 1;
     L.total = (L.total || 0) + 1;
     L.lastDate = t;
+    /* 11-26 登录日表：记下"这天上线过"，国势判档时区分「缺席」与「上线但没干活」 */
+    if(!L.days || typeof L.days !== 'object') L.days = {};
+    L.days[t] = true;
     /* 累登里程碑：达到天数且未领过则发一次（按 days 精确匹配或跨过即补） */
     var rewards = C.LOGIN_REWARDS || [], gained = null;
     for(var i = 0; i < rewards.length; i++){

@@ -64,6 +64,24 @@
       ? ctx.consort.id.length : 0);
     return pool[seed % pool.length];
   }
+  /* 11-29 沉浸呈现：由时辰 + 浓度档算出氛围基调与镜头推近。
+     纯函数、只读配置，不改判定/存档。供 modal 挂 class 与立绘 scale。 */
+  function moodOf(hour, tierIndex){
+    var I = QZD.config.IMMERSION || {};
+    var bands = I.HOUR_BANDS || [];
+    var h = (typeof hour === 'number' ? hour : new Date().getHours());
+    var band = 'day';
+    for(var i = 0; i < bands.length; i++){
+      var b = bands[i], f = b.from, t = b.to;
+      /* to 可超过 24（如 night 19→29 = 次日5点） */
+      if(t > 24){ if(h >= f || h < (t - 24)){ band = b.key; break; } }
+      else if(h >= f && h < t){ band = b.key; break; }
+    }
+    var idx = Math.max(0, Math.min(3, Math.floor(tierIndex || 0)));
+    var scales = I.TIER_SCALE || [1, 1.02, 1.045, 1.07];
+    return { band:band, tier:idx, scale:scales[idx] || 1,
+             enabled: I.ENABLED !== false };
+  }
   function esc(s){
     return String(s == null ? '' : s).replace(/[&<>"']/g, function(ch){
       return '&#' + ch.charCodeAt(0) + ';';
@@ -129,10 +147,15 @@
   }
   function resonanceFor(c){
     var arr = QZD.config.BLOOD_RESONANCE || [];
+    var b = bloodOf(c), generic = null;
     for(var i = 0; i < arr.length; i++){
-      if(arr[i].blood === bloodOf(c) && arr[i].trait === c.trait) return arr[i];
+      if(arr[i].blood !== b) continue;
+      /* 12-02 方案5：trait 为空的是通用异象，不挑才艺，作兜底；
+         精确匹配才艺的格优先，原本 14 格的读法不变。 */
+      if(arr[i].trait === c.trait) return arr[i];
+      if(!arr[i].trait) generic = arr[i];
     }
-    return null;
+    return generic;
   }
   function endingFor(c){
     var E = QZD.config.BLOOD_ENDINGS || {};
@@ -330,7 +353,13 @@
     if(bloodOf(c) !== 'ren' && !c.veil && stage >= veilAt(c)){
       c.veil = true;
       var res = resonanceFor(c);
-      if(res && res.text) omen = res.text;
+      if(res && res.text){
+        omen = res.text;
+        /* 12-02 方案3：异象触发即时反馈 + 首次记入异闻录。
+           toast 只报血脉名，不点破身份；文案本身仍是反常现象。 */
+        if(QZD.bloodCodex && QZD.bloodCodex.markOmen)
+          QZD.bloodCodex.markOmen(bloodOf(c), res.id, c.name);
+      }
     }
 
     /* 专属剧情可指定场合换装（如就寝/朝会），玩家手动选过装扮后不覆盖 */
@@ -348,6 +377,11 @@
       if(reward.address && !c.address) c.address = reward.address;
       if(reward.phrase && !c.phrase) c.phrase = reward.phrase;
       if(reward.pose && !c.storyPose) c.storyPose = reward.pose;
+      /* 12-02 方案4：终章分叉记入异闻录（只记组，不写 12 套） */
+      if(QZD.bloodCodex && QZD.bloodCodex.markEnding){
+        var eg = (QZD.config.BLOOD_ENDINGS && QZD.config.BLOOD_ENDINGS.map || {})[bloodOf(c)];
+        if(eg) QZD.bloodCodex.markEnding(eg);
+      }
     }
 
     /* 全局历史 + 起居注（带因由，回看时知道为何发生） */
@@ -737,8 +771,15 @@
     var c = (QZD.harem && QZD.harem.consortById) ? QZD.harem.consortById(res.consortId) : null;
     if(!c || !QZD.ui || !QZD.ui.modal) return;
     var inti = intimacy(c);
+    var hour = new Date().getHours();
     var sc = scene(inti.index >= 2 ? 'rain' : 'bloom',
-                   { at: Date.now(), hour: new Date().getHours(), consort: c });
+                   { at: Date.now(), hour: hour, consort: c });
+    /* 11-29 沉浸：时辰光影 + 镜头推近（纯呈现，不改判定/文风） */
+    var mood = moodOf(hour, inti.index);
+    var picStyle = 'width:76px;height:96px;overflow:hidden;border-radius:6px;flex:none' +
+      (mood.enabled ? ';--lens:' + mood.scale + ';--breath-ms:' +
+        ((QZD.config.IMMERSION || {}).BREATH_MS || 5200) + 'ms' : '');
+    var picCls = mood.enabled ? ' story-lens' : '';
     var reward = '';
     if(res.address || res.phrase || res.pose){
       var bits = [];
@@ -750,7 +791,7 @@
     }
     var body =
       '<div style="display:flex;gap:12px;align-items:flex-start;margin-bottom:10px">' +
-        '<div style="width:76px;height:96px;overflow:hidden;border-radius:6px;flex:none">' +
+        '<div class="' + picCls.replace(/^\s+/, '') + '" style="' + picStyle + '">' +
           picOf(c) + '</div>' +
         '<div style="font-size:12px;line-height:1.9">' +
           '<div><b>' + esc(res.consortName) + '</b> · ' +
@@ -768,7 +809,8 @@
       reward;
     QZD.ui.modal({
       title: esc(res.lineName) + ' · 第 ' + res.stage + ' / ' + res.total + ' 章',
-      body: body, ok: false, cancelText: '记下'
+      body: body, ok: false, cancelText: '记下',
+      mood: mood.enabled ? mood.band : ''
     });
   }
 
@@ -827,8 +869,10 @@
       '<p style="opacity:.6;font-size:12px;margin:0">喜爱 +' +
         esc(String(res && res.favorGain || 0)) + ' · 宠爱 +' +
         esc(String(res && res.doteGain || 0)) + '　这一场也已记入起居注。</p>';
+    var mood = moodOf(new Date().getHours(), inti.index);
     QZD.ui.modal({ title: '与「' + esc(consort.name) + '」' + esc(mode.name),
-                   body: body, ok: false, cancelText: '收起' });
+                   body: body, ok: false, cancelText: '收起',
+                   mood: mood.enabled ? mood.band : '' });
   }
 
   /* 侍寝过场（评审稿第二十/二十一章的完整过场链，第二十八轮补戏份）：
@@ -1174,6 +1218,8 @@
     fragment: fragment, present: present, presentMode: presentMode,
     presentSleep: presentSleep, sleepCurtains: sleepCurtains, queuePresent: queuePresent,
     flush: flush, intimacy: intimacy, scene: scene,
+    /* 11-29 沉浸呈现（纯呈现，可单测） */
+    moodOf: moodOf,
     /* 组合叙事双轨（景物+神态+动作+意识+对白+侧写六频道） */
     composeScene: composeScene, pickBedScenes: pickBedScenes,
     /* 测试/调试用：不改状态地看今日候选；applyNode 供精确验证分叉落点 */

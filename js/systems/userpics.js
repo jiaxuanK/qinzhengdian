@@ -403,6 +403,9 @@
   function applyToGame(){
     return toManifest().then(function(m){
       window.QZD = window.QZD || {};
+      /* 本机图包只管妃子；皇帝立绘仍用公开素材（baseAssets）。
+         不能整个替换 QZD.ASSETS —— 否则 emperor 变空，「换头像」按钮会 disabled。 */
+      m.emperor = (baseAssets && baseAssets.emperor) ? baseAssets.emperor.slice() : [];
       QZD.ASSETS = m;
       if(QZD.state && QZD.state.settings) QZD.state.settings.userpicsEnabled = true;
       var rebound = 0;
@@ -420,6 +423,16 @@
         var s = (m.special || []).filter(function(e){ return e.folder === key || e.name === key; })[0];
         return s || null;
       }
+      /* 12-02 普通妃子（无 rareKey）的立绘取自 pool，刷新后 blob 失效会被剥离。
+         稀世/稀有妃子靠 rareKey 重绑，普通妃子却没有——这正是「普通妃子老是
+         变程序化头像」的根因。这里给它们从新 pool 稳定重分配一张。 */
+      var pool = (m.pool || []).slice();
+      function hashIdx(id, n){
+        var h = 0, s = String(id || '');
+        for(var i=0;i<s.length;i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+        return n ? (h % n) : 0;
+      }
+      var usedPool = {};   /* 普通妃子之间尽量不撞图 */
       consorts.forEach(function(c){
         var e = entryFor(c);
         /* 旧档里若名字还是文件夹号（01 / 新建文件夹…），顺手回流成雅名；
@@ -427,12 +440,41 @@
         var folderish = !c.name || c.name === c.rareKey ||
           (AN && AN.isPlaceholder && AN.isPlaceholder(c.name));
         if(e && e.name && folderish) c.name = e.name;
-        if(!e || !e.poses || !e.poses.length) return;
-        c.poses = e.poses.slice();
-        c.img = e.poses[0];
-        if(e.video) c.video = e.video;
-        if(c.poseIndex >= c.poses.length) c.poseIndex = 0;
-        rebound++;
+        if(e && e.poses && e.poses.length){
+          c.poses = e.poses.slice();
+          c.img = e.poses[0];
+          if(e.video) c.video = e.video;
+          if(c.poseIndex >= c.poses.length) c.poseIndex = 0;
+          rebound++;
+          return;
+        }
+        /* 无 rareKey（普通妃子）或图包里找不到对应条目：从 pool 稳定重分配 */
+        if(pool.length){
+          var idx = hashIdx(c.id, pool.length);
+          /* 撞图则往后找一张没被占用的 */
+          for(var t=0; t<pool.length && usedPool[pool[idx]]; t++) idx = (idx + 1) % pool.length;
+          usedPool[pool[idx]] = true;
+          c.img = pool[idx];
+          c.poses = [pool[idx]];
+          c.poseIndex = 0;
+          rebound++;
+        }
+      });
+      /* 12-02 选秀候选同样会丢图（刷新后 blob 失效、候选也被剥离） */
+      var cand = (QZD.state && QZD.state.xuanxiu && Array.isArray(QZD.state.xuanxiu.candidates))
+        ? QZD.state.xuanxiu.candidates : [];
+      cand.forEach(function(c){
+        if(!c) return;
+        var e = entryFor(c);
+        if(e && e.poses && e.poses.length){
+          c.poses = e.poses.slice(); c.img = e.poses[0];
+          if(e.video) c.video = e.video;
+        }else if(pool.length && !c.rareKey){
+          var ci = hashIdx(c.id, pool.length);
+          for(var t=0; t<pool.length && usedPool[pool[ci]]; t++) ci = (ci + 1) % pool.length;
+          usedPool[pool[ci]] = true;
+          c.img = pool[ci]; c.poses = [pool[ci]];
+        }
       });
       /* 皇帝立绘：若有导入的 emperor 组则替换 */
       if(QZD.state && m.emperor && m.emperor.length) QZD.state.emperorPortrait = m.emperor[0];

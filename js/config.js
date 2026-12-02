@@ -88,14 +88,8 @@ QZD.config = {
     { key: 'shengWang', name: '声望',   color: 'var(--xuanzi)' }
   ],
 
-  /* 总览面板六大宫门，M0/M1 全部置灰 */
-  GATES: [
-    { id: 'keju',      name: '科举' },
-    { id: 'xiuxiu',    name: '选秀' },
-    { id: 'zhenbao',   name: '珍宝阁' },
-    { id: 'junbei',    name: '军备工坊' },
-    { id: 'qingong',   name: '寝宫' }
-  ],
+  /* 12-02 清理：原 GATES（科举/选秀等 M0 占位宫门）零引用，已删除。
+     真正的深玩法门禁在 AFTER_WORK.STEPS + systems/gates.js。 */
 
   /* ---------- 每日打卡：用户自建小目标，三档评判 ----------
      0 未完成 / 1 完成一半 / 2 完成，按 ratio 折算奖励 */
@@ -128,7 +122,13 @@ QZD.config = {
   FOCUS: {
     SUB_TITLE_MAX: 24,           /* 小目标标题长度 */
     MAX_SUBS: 12,                /* 单个奏折下的小目标上限 */
-    OPEN_OFFLINE_GRACE_SEC: 120  /* 离线补算宽限，防止关页面刷时长 */
+    OPEN_OFFLINE_GRACE_SEC: 120, /* 离线补算宽限，防止关页面刷时长 */
+    /* 11-26 切屏折价：专注时页面被切到后台（去刷手机/锁屏），那段时间人不在，
+       不该算满勤政。按 AWAY_DISCOUNT 折算（0.5 = 只算一半，0 = 全不算）。
+       只认"页面切后台"这一个可靠信号；不做"无操作超时"判定（读 PDF 看视频会误伤）。 */
+    AWAY_DISCOUNT: 0.5,
+    /* 12-01 长场中场提示：单场专注到这个分钟数时提示"歇一歇醒醒神"（每场一次） */
+    WAKE_NUDGE_MIN: 50
   },
 
   /* ---------- 晨课（Morning）：6:00–7:30 在线收工的专属奖励与剧情 ----------
@@ -181,7 +181,55 @@ QZD.config = {
     /* 专注陪伴奖励：本场专注满 25 分钟，可免费与陪妃相处一次（每场限一次）。
        奖励比正常相处少，作为专注附赠；不扣勤政值、不判受孕。 */
     COMPANION_REWARD_MIN: 25,
-    COMPANION_REWARD: { favor: 4, dote: 3 }   /* 免费相处的少量好感/宠爱（性格系数作用于 favor） */
+    COMPANION_REWARD: { favor: 4, dote: 3 },  /* 免费相处的少量好感/宠爱（性格系数作用于 favor） */
+    /* 11-29 效率赏：撤掉固定首场赏，改为「达标 + 收工钟点」的差异化奖励。
+       达标=当日专注达日目标(600/480)；越早收工赏越多。超额另给固定赏。
+       赏赐单独入账、不写 p.gained，保住「勤政值反推分钟」不变量。 */
+    EFFICIENCY: {
+      ENABLED: true,
+      /* 收工时刻阶梯（hour 为上界，取第一个满足 currentHour < hour 的档） */
+      TIERS: [
+        { beforeHour: 18, reward: { jinQian: 300 } },
+        { beforeHour: 20, reward: { jinQian: 200 } },
+        { beforeHour: 22, reward: { jinQian: 100 } }
+        /* 22 点后无赏——已有夜勤折价，不另罚 */
+      ]
+    },
+    /* 11-29 超额判定：当日累计专注≥8h，且办结某折后所有奏折清空。
+       只给成就标记+固定赏，不动国势 exceptional 档（那是稳定的每日锚点）。 */
+    OVERTIME: {
+      ENABLED: true,
+      MIN_MINUTES: 480,          /* 当日累计专注门槛：8h */
+      REWARD: { jinQian: 200, shengWang: 5 },
+      DEDUP_WINDOW_HOURS: 6      /* 同类奖励 6h 去重窗口（用户 22:16 定） */
+    },
+    /* ---------- 12-01 闭关：完成长时间专注 ----------
+       单场"完成并退出" ≥ MIN_MINUTES 算闭关告成（中场"歇一歇"不停表，不算中断；
+       "暂离"超时按放弃结算，放弃场不给闭关）。每日一次，与 OVERTIME（日总量 8h）互补：
+       一个奖励"深"（不中断的长场），一个奖励"量"（全天累计）。 */
+    RETREAT: {
+      ENABLED: true,
+      MIN_MINUTES: 90,          /* 单场完成门槛：90 分钟 */
+      REWARD: { jinQian: 150, guoJin: 60 },
+      STABILITY: 4              /* 安定即时 +4（独立入账，不占每日回补封顶） */
+    }
+  },
+
+  /* ---------- 12-01 收工后分化：深玩法解锁门槛（双轨，总量为主） ----------
+     用户口径（12-01 澄清）：要"专注总量更久"才解锁对应模块；侍寝（与她相处）
+     是最喜欢的部分，也愿意它站在更长的专注之后。于是双轨门槛整体抬高：
+     单场轨道奖励不中断的长专注，总量轨道是主轨道（多场短专注也能到，但更慢）。
+     珍宝阁总量轨 = 600 分，约等于工作日满勤 —— 满勤之日才配赏她。 */
+  AFTER_WORK: {
+    BASE: [
+      { id:'rest',      name:'歇一歇',   desc:'七种法子，回一身气', goto:'quick' },
+      { id:'memorials', name:'料理奏折', desc:'趁热把下一折办了',   goto:'memorials' }
+    ],
+    STEPS: [
+      { min:120, total:240, id:'court',    name:'与她相处', desc:'收工后的夜，才有的从容', goto:'court' },
+      { min:180, total:480, id:'conquest', name:'御案征伐', desc:'三样打法，今儿带谁上阵', goto:'conquest' },
+      { min:240, total:600, id:'treasure', name:'珍宝阁',   desc:'赏一件给她',             goto:'treasure' }
+    ]
   },
 
   /* ---------- M1 御案奏折 ---------- */
@@ -216,9 +264,83 @@ QZD.config = {
 
   /* ---------- M2 宏图征伐 / 属地贡赋 ---------- */
   CONQUEST: {
-    COST_RATIO: 0.35,        /* 军费 = 守备值 × 35%（出征时从国力扣除） */
-    REWARD_RATIO: 0.08,      /* 破城返还国力 = 守备值 × 8% */
+    COST_RATIO: 0.35,        /* 军费 = 守备值 × 35%（稳攻略基准） */
+    REWARD_RATIO: 0.08,      /* 破城返还国力 = 守备值 × 8%（稳攻略基准） */
     OFFLINE_CAP_HOURS: 8,    /* 贡赋离线补算上限（小时） */
+
+    /* 11-29 三策略：确定性、明码标价的取舍——不是随机赌博。
+       powerMult 战力门槛倍率 / costMult 军费倍率 / rewardMult 返还倍率 /
+       wearMult 名臣磨损倍率 / shengMult 声望倍率。
+       强攻=快而贵力(磨损重)、稳攻=稳而费钱、离间=省力费钱费时(声望高、不耗臣)。 */
+    STRATEGIES: [
+      { id:'steady', name:'稳攻', desc:'步步为营，磨损轻',
+        powerMult:0.7, costMult:1.0, rewardMult:1.0, wearMult:0.5, shengMult:1.0, wearMinisters:true },
+      { id:'swift',  name:'强攻', desc:'雷霆之势，返还厚、名臣耗损重',
+        powerMult:1.0, costMult:0.8, rewardMult:1.5, wearMult:1.5, shengMult:1.2, wearMinisters:true },
+      { id:'scheme', name:'离间', desc:'不遣名臣，费力费财，声望卓著',
+        powerMult:0.5, costMult:1.4, rewardMult:0.8, wearMult:0, shengMult:1.6, wearMinisters:false }
+    ],
+    DEFAULT_STRATEGY: 'steady',
+    /* 11-29 守军反扑：城池被克后，若国势动荡超过阈值，过 N 小时会失守，可再夺回。
+       确定性按时间与安定度触发（非随机），给人预警。安定充足时永反扑不了。 */
+    REBEL: {
+      ENABLED: true,
+      CHECK_HOURS: 12,        /* 克城后每 12h 检查一次 */
+      STABILITY_BELOW: 60,    /* 安定 < 60 才可能反扑（动荡期） */
+      LOSE_ON_CHECK: true     /* 触发即失守（失去该城贡赋） */
+    },
+
+    /* 11-30 每日经营（皇帝的责任感）：跨日自动从国库/兵力扣一笔经营成本。
+       不是惩罚——是按"属地规模"算的确定性开销，且设下限保护不会见底；
+       属地越多、负担越重，但贡赋收益也水涨船高，净额往往为正。
+       国库不足时按比例少扣（不预支、不欠账），并记为"库银告急"而非灾祸。 */
+    UPKEEP: {
+      ENABLED: true,
+      JIN_PER_CITY: 3,        /* 每座属城每日耗库银 */
+      JIN_BASE: 1,            /* 京师日常用度（无属地时也有） */
+      GUOJIN_PER_CITY: 2,     /* 每座属城每日耗国力（养兵守土） */
+      JIN_FLOOR: 5,           /* 库银下限：扣到此处即止，绝不见底 */
+      GUOJIN_FLOOR: 5         /* 国力下限：同上 */
+    },
+
+    /* 11-30 七雄对手：12 城分属七国，各有性格与国力。
+       国力每日按性格成长（扩张型快），玩家的专注分钟会削当前目标所属国国力；
+       敌方国力越高，其属城反扑越凶（降低反扑所需的动荡阈值）。
+       确定性、无随机败仗——"对手"体现在持续增长的压力与反扑意志，不是赌博。 */
+    HEGEMONY: {
+      ENABLED: true,
+      GROW_PER_DAY: 4,        /* 各国每日基础国力成长 */
+      GROW_CAP: 3000,         /* 国力上限 */
+      START: 120,             /* 初始国力 */
+      FOCUS_PER_MIN: 0.5,     /* 每专注分钟削目标国国力（在线勤政才削） */
+      REBEL_THRESHOLD_GAIN: 0.04, /* 国力每 100 → 反扑阈值 +4（更易反扑） */
+      RIVALS: [
+        { id:'qin',  name:'秦', persona:'拓土', desc:'变法图强，日日扩张', cities:['jincheng','wuwei','zhangye'], growMult:1.5, color:'#2B2A26' },
+        { id:'chu',  name:'楚', persona:'广纳', desc:'带甲百万，地大物博', cities:['longcheng','shuofang'], growMult:1.2, color:'#A8573F' },
+        { id:'qi',   name:'齐', persona:'富庶', desc:'通商鱼盐，国用饶足', cities:['tongzhou','hejian'], growMult:1.2, color:'#3E6B5C' },
+        { id:'zhao', name:'赵', persona:'善战', desc:'胡服骑射，兵锋甚锐', cities:['taiyuan','shangdang'], growMult:1.3, color:'#6B5B95' },
+        { id:'yan',  name:'燕', persona:'据险', desc:'据幽燕之地，守御坚壁', cities:['yunzhong'], growMult:1.0, color:'#4C6E8C' },
+        { id:'wei',  name:'魏', persona:'中原', desc:'据中原要冲，四战之地', cities:['baoding'], growMult:1.0, color:'#A8842C' },
+        { id:'han',  name:'韩', persona:'慎守', desc:'地狭器精，据险自保', cities:['yanmen'], growMult:0.8, color:'#5C7A50' }
+      ],
+
+      /* 12 城 = 正六边形蜂巢（4列×3行），同国相邻。
+         pointy-top：外接半径 size=58、宽 W=√3·size≈100.5、高 2size=116。
+         行偏移布局：x=304+col·100.5+(row%2)·50，y=107+row·87。
+         相邻中心距恰为 W（同行）或 √(50²+87²)≈100（错行）——紧密无缝。 */
+      MAP_VIEW: '0 0 860 400',
+      HEX_SIZE: 58,
+      CITY_POS: {
+        /* 第一行：秦 ×3 */
+        jincheng:[304,107], wuwei:[405,107], zhangye:[505,107],
+        /* 第二行：赵 ×2 + 燕 ×1 */
+        taiyuan:[354,194], shangdang:[455,194], yunzhong:[555,194],
+        /* 第三行：楚 ×2 + 魏 ×1 */
+        shuofang:[304,281], longcheng:[405,281], baoding:[505,281],
+        /* 右侧：齐 ×2 + 韩 ×1（错行相邻） */
+        tongzhou:[605,107], hejian:[655,194], yanmen:[605,281]
+      }
+    },
 
     TIERS: [
       { tier: 1, name: '畿辅', note: '近畿州县，守备轻薄' },
@@ -294,6 +416,21 @@ QZD.config = {
     ORIGIN_BONUS: {
       exam:   { label: '科举', desc: '治世长才', gov: 20 },
       prince: { label: '宗室', desc: '龙子统兵', war: 20, lit: 10 }
+    },
+    /* 11-29 当日国势：不同局势需要不同的人，让三席有取舍。
+       war/gov 是对该维度的乘数（贡献有效值 = 基础 × 乘数），lit 不参与（一次性入朝已换声望）。
+       太平重理政（收贡赋）、边患/潜邸重用兵（打仗）、灾异/忧色三 dims 均衡偏安抚。
+       只作用有效值计算与展示，不改存档基础三维；缺国势数据用 calm。 */
+    DAY_MODIFIER: {
+      ENABLED: true,
+      BY_LEVEL: {
+        calm:    { war:1.0, gov:1.2, note:'海晏河清 · 重理政生息' },
+        talk:    { war:1.0, gov:1.1, note:'朝臣议论 · 政声要紧' },
+        omen:    { war:1.1, gov:1.0, note:'灾异 · 守备与赈济并重' },
+        border:  { war:1.4, gov:0.9, note:'边患告急 · 重用兵' },
+        mourn:   { war:1.1, gov:1.1, note:'六宫忧色 · 内外皆需人' },
+        refuge:  { war:1.5, gov:0.8, note:'潜邸国破 · 唯战是图' }
+      }
     }
   },
 
@@ -354,6 +491,101 @@ QZD.config = {
       { max: 101, mult: 1 }
     ],
     BREAK_EVERY: 2           /* 每完成 N 个番茄，提醒起身休息 */
+  },
+
+  /* ---------- 休息嵌入奏折：微休息工具箱 ----------
+     科学依据：定向注意力是有限资源（COR），恢复发生在「注意力切换」而非「休息够长」。
+     被动休息（刷信息流）仍消耗定向注意力 = 换一种方式疲劳；主动微休息让默认模式网络上线。
+     设计约束：短、有终点、不产出、能一键续回同一折 —— 避免「大片休息后回不来」。 */
+  REST: {
+    /* 每种方法有自己的节奏阶段与视觉母题——不是七种文案共用一个呼吸环。
+       visual 决定舞台长相；phases 决定中央提示词怎么走；cycle 为阶段循环秒数。
+       phases[].desc 是可选的动作提示（眼保健操闭眼时靠它记住手法）。 */
+    METHODS: [
+      { id:'breath',  name:'节拍呼吸', desc:'吸4·停2·呼6', beats:'吸 4 · 停 2 · 呼 6',
+        visual:'ring', cycle:12,
+        phases:[{name:'吸 气',dur:4},{name:'屏 息',dur:2},{name:'呼 气',dur:6}] },
+      { id:'eyes',    name:'远眺',     desc:'20-20-20 · 闭眼养神', beats:'看 6 米外 · 闭眼 · 连眨十次',
+        visual:'horizon', cycle:24,
+        /* 11-26 护眼强化：三节而不是一节 —— 远眺松焦距，闭眼让睫状肌彻底放松，
+           连眨补足泪膜（盯屏幕时眨眼频率会掉一半，是眼干的主因）。
+           闭眼那一节会把画面压暗，让你真的可以闭上眼。 */
+        phases:[
+          {name:'望向远处', dur:12, desc:'看 6 米外 · 松开睫状肌'},
+          {name:'闭眼养神', dur:6,  desc:'轻轻合眼 · 什么都不看'},
+          {name:'连眨十次', dur:6,  desc:'每次轻闭再睁 · 眨满十次'}
+        ] },
+      { id:'gong',    name:'眼保健操', desc:'五节 · 闭眼按揉', beats:'按揉攒竹 · 挤按睛明 · 按揉四白 · 轮刮眼眶 · 揉天应',
+        visual:'gong', cycle:160,
+        /* 11-26 眼保健操：五节，每节 4 个八拍（每拍 1 秒）= 32 秒，合计 160 秒
+           ≈ 2 分 40 秒，正好落在 3 分钟短歇里（余 20 秒收尾）。
+           与「远眺」并存不合并：远眺松焦距（睁眼看远处），眼保健操按穴位+闭眼离屏。 */
+        phases:[
+          {name:'按揉攒竹穴', dur:32, desc:'眉头内侧凹陷处 · 拇指按揉'},
+          {name:'挤按睛明穴', dur:32, desc:'鼻根两侧 · 食指按住向内挤'},
+          {name:'按揉四白穴', dur:32, desc:'颧骨下方凹陷 · 中指按揉'},
+          {name:'轮刮眼眶',   dur:32, desc:'拇指按太阳穴 · 食指刮上下眼眶'},
+          {name:'揉天应穴',   dur:32, desc:'发际正中下方 · 双手拇指按揉'}
+        ] },
+      { id:'wake',    name:'醒神',     desc:'困了就用 · 仰头按风池快呼吸', beats:'站起 · 仰头 · 按风池 · 快眨眼 · 快呼吸',
+        visual:'figure', cycle:50,
+        /* 12-01 提神：体位切换 + 后颈风池 + 快眨眼 + 快呼吸（与「节拍呼吸」的慢吸慢呼区分）。
+           复用舒展的人形舞台，姿态由阶段名驱动。 */
+        phases:[
+          {name:'站 起',  dur:5,  desc:'起身 · 双脚踏实'},
+          {name:'仰 头',  dur:8,  desc:'下巴微收 · 慢慢仰头'},
+          {name:'按风池', dur:15, desc:'拇指按后颈风池穴 · 揉'},
+          {name:'快眨眼', dur:10, desc:'快速眨眼 20 次 · 唤醒泪膜'},
+          {name:'快呼吸', dur:12, desc:'快吸快呼 3 次 · 不同于慢呼吸'}
+        ] },
+      { id:'stretch', name:'舒展',     desc:'颈肩手 · 起身活动', beats:'站起 · 伸展 · 转肩 · 转颈 · 松腕 · 归位',
+        visual:'figure', cycle:32,
+        /* 11-26 护眼+久坐强化：加「转颈」（眼动与颈姿联动，颈僵则眼压高）与
+           「松手腕」（长时间握鼠标的必经关）。「归位」直接收在"眼睛看向远处"上。 */
+        phases:[
+          {name:'站 起',   dur:4, desc:'起身 · 双脚踏实'},
+          {name:'伸 展',   dur:6, desc:'双臂上举 · 拉长背脊'},
+          {name:'转 肩',   dur:6, desc:'肩胛向后画圈 · 慢慢来'},
+          {name:'转 颈',   dur:6, desc:'低头 · 抬头 · 左右各半'},
+          {name:'松 手 腕', dur:5, desc:'十指交扣 · 掌心向外转'},
+          {name:'归 位',   dur:5, desc:'坐正 · 眼睛看向远处'}
+        ] },
+      { id:'listen',  name:'正念听',   desc:'听三种声音', beats:'辨最响 · 找最轻 · 听全景',
+        visual:'waves', cycle:30,
+        phases:[{name:'听最响的',dur:10},{name:'找最轻的',dur:10},{name:'听全景',dur:10}] },
+      { id:'write',   name:'随手写',   desc:'清空工作记忆', beats:'不评判 · 不停笔 · 写完即止',
+        visual:'page', cycle:20,
+        phases:[{name:'随便写',dur:20}] }
+    ],
+    SHORT_MIN: 3,       /* 默认短休息：3 分钟，浅脱离、回落浅 */
+    LONG_MIN: 15,       /* 长休息只作可选，不主动推给用户 */
+    LONG_EVERY: 6,      /* 每 6 场才提示一次「可长歇」，避免大片休息 */
+    /* 11-29 爱好谱：用户选 2-3 个真爱好，每次真休息记一笔、攒闲情值。
+       闲情非消耗品、不换资源，只解锁闲适内容——休息不为功利，但会被记住。 */
+    HOBBIES: {
+      MAX: 3,
+      OPTIONS: [
+        { id:'read',    name:'读书',   method:'listen', desc:'歇时翻两页书' },
+        { id:'zither',  name:'抚琴',   method:'listen', desc:'听一段，指随弦动' },
+        { id:'copy',    name:'临帖',   method:'write',   desc:'写几笔，不求好' },
+        { id:'tea',     name:'品茶',   method:'breath',  desc:'一盏茶，慢慢喝' },
+        { id:'walk',    name:'散步',   method:'stretch', desc:'站起来，走几步' },
+        { id:'gaze',    name:'望窗',   method:'eyes',    desc:'看远处，什么也不想' }
+      ],
+      MIN_MINUTES: 2.5,        /* 歇满这么久才算一次真休息（同休/闲情共用） */
+      LEISURE_PER_REST: 1,     /* 每次用已选爱好的休息方法歇满，闲情 +1 */
+      LEISURE_DAILY_CAP: 4     /* 每日闲情封顶，堵狂歇刷分 */
+    },
+    /* 11-29 妃子同休：休息层带陪伴妃子时的一句台词，按休息方法取。
+       只写她同休的姿态，不给好感/宠爱/资源——休息不是又一轮刷奖励。 */
+    COMPANION_REST_LINES: {
+      breath: '她在你身侧也慢慢合上眼，呼吸放得和你一样长。',
+      eyes:   '她没有说话，只把目光也投向窗外那处远山。',
+      gong:   '她照着你的手势按了按眉心，忍着没笑出声。',
+      stretch:'她随你起身，把袖口理了理，跟着转了转肩。',
+      listen: '她侧耳听了听，先把你案头的笔搁正。',
+      write:  '她取了张纸，在你旁边写自己的，互不看。'
+    }
   },
 
   /* ---------- 选秀抽卡：单抽 / 十连 ---------- */
@@ -426,7 +658,9 @@ QZD.config = {
     AGE: 22,
     HOMETOWN: '江南',
     ORIGIN: '名门嫡女',
-    BLOOD: 'ren',                  /* 默认凡俗：不占用志怪线名额；想给她特殊血脉改这里即可 */
+    /* 12-02 用户确认给皇后加天赋：镜灵（宠爱上限 +10）——持续型，改一行对所有档生效；
+       正宫宠爱上限更高合身份，sign「镜里比人多一重影」有意象又不点破。 */
+    BLOOD: 'jing',
     VEIL: false,
     ATTR: { yan: 78, ti: 72, cai: 76 },
     FAVOR: 40,
@@ -832,6 +1066,25 @@ QZD.config = {
     COST_GROWTH: 0.65,        /* 每升一级，造价按 base × (1 + level × 0.65) */
     OFFLINE_CAP_HOURS: 8,     /* 营造产出离线补算上限 */
 
+    /* 12-01 营造地图：六项工程在 1000×560 水墨底图上的落点与信息卡方位。
+       底图走 assets/works/map.png（AI 生成的无字底图，文字由代码叠加）。
+       label 方位：left/right/top/bottom —— 信息卡挂在建筑点的哪一侧。 */
+    MAP: {
+      ENABLED: true,
+      BASE: 'assets/works/map.jpg',        /* 无字水墨底图；png 亦可 */
+      VIEW: '0 0 1080 608',                /* 与豆包生成图同比例 */
+      /* 坐标对照豆包无字图（1080×608）：河堤=左上堤坝、常平仓=左中谷仓、
+         盐铁司=中央建筑群、军械监=右上兵器旗、铸钱局=右下炉钱、驿传所=下方帐篷。 */
+      POS: {
+        hegong:    { x:180, y:255, label:'top' },
+        changping: { x:340, y:345, label:'top' },
+        yantie:    { x:570, y:290, label:'top' },
+        junxie:    { x:820, y:180, label:'left' },
+        yichuan:   { x:470, y:480, label:'bottom' },
+        zhuqian:   { x:850, y:430, label:'left' }
+      }
+    },
+
     /* effect 支持：jinQianPerMin / guoJinPerMin / tributePct / powerPct（每级） */
     ITEMS: [
       { id: 'hegong', name: '河工堤防', dept: '工部', note: '岁修堤防，水患不作',
@@ -1021,7 +1274,31 @@ QZD.config = {
     { id: 'r_shen_qin', blood: 'shen', trait: '善琴', text:
       '那支调子她弹得极熟，陛下问从哪位师傅学的，她停了手，「没人教过，指头自己会」。说完自己也觉得这话怪，便换了个曲子。窗外香烬落了一截，案上灯花爆了一声。' },
     { id: 'r_cao_med', blood: 'cao', trait: '通医', text:
-      '药炉的火色忽而发青，她拿竹勺慢慢搅着，神色如常，「今夜药材性子烈」。炉边的枯枝插在瓶里，竟抽了一粒极小的芽。她顺着陛下的目光看过去，也没解释，只把药盏推近了些。' }
+      '药炉的火色忽而发青，她拿竹勺慢慢搅着，神色如常，「今夜药材性子烈」。炉边的枯枝插在瓶里，竟抽了一粒极小的芽。她顺着陛下的目光看过去，也没解释，只把药盏推近了些。' },
+    /* 12-02 方案5：通用异象——trait 留空，不挑才艺，带血脉必遇到一段。
+       仍守规范：只写反常的现象，不点破身份、不进台词、不写修真打斗。 */
+    { id: 'r_shen_any', blood: 'shen', trait: '', text:
+      '廊下晒着的旧册被风翻过一页，停在她方才立处。纸上一行小字墨色尚新，她却不记得写过。她把册子合上，指腹在封皮上按了按，没再说什么。庭中日照正好，檐影斜斜落在阶前。' },
+    { id: 'r_hu_any', blood: 'hu', trait: '', text:
+      '她从帘边走过，纱上晃着一道细长的影，回头看时又只剩她一个人的轮廓。她自己也觉出些异样，抬手拢了拢鬓发，笑说「帘子旧了」。窗外月色很淡，阶前一只灯蛾绕着灯影打转。' },
+    { id: 'r_cao_any', blood: 'cao', trait: '', text:
+      '案头那只空瓶里，昨夜插的枯枝今晨抽了新芽。她拿指腹碰了碰叶尖，只当是换了水，「臣妾早起添过一遍」。窗纱透进薄光，瓶里的水纹轻轻晃了一下，又平了。' },
+    { id: 'r_yizu_any', blood: 'yizu', trait: '', text:
+      '她解下佩环放在案上，环子在桌面上无风自转了半圈才停。她瞧了一眼，把它按下，「这扣子松了」。廊外日头正好，地砖上她的影子安安静静的，和旁人没什么两样。' },
+    { id: 'r_wu_any', blood: 'wu', trait: '', text:
+      '她伸手整了整案上的签筒，筒里的签忽然齐齐轻响了一声，像有人从中抽过又放回。她低头看，签还是原来的数，「大约是木料干裂」。炉香直直上升，一丝也没歪。' },
+    { id: 'r_jiao_any', blood: 'jiao', trait: '', text:
+      '她洗手时，盆里的水痕久久不干，指腹划过又慢慢合拢，像有什么记住了那道痕。她把手在帕上揩了揩，没作声。窗半开着，风是干的，檐下却有几滴不知从哪儿落下的水。' },
+    { id: 'r_shan_any', blood: 'shan', trait: '', text:
+      '她倚窗站了片刻，远处传来一声鹿鸣，园子里本不该有这样的声。她侧耳听了听，收回目光，「许是山里刮过来的」。窗外竹叶一层层压着，风过的声音倒比平日轻。' },
+    { id: 'r_xue_any', blood: 'xue', trait: '', text:
+      '三伏天里，她盏中的茶结了一层极薄的冰，碰一碰就化。她端起来喝了，神色如常，「今儿这茶凉得倒快」。案上扇子摊着没动，窗外的日头白晃晃的，蝉声正吵。' },
+    { id: 'r_jing_any', blood: 'jing', trait: '', text:
+      '她经过衣镜，镜里的影子比她晚一步才转过身来。她停下，镜中也停了，隔着一层铜绿看人。她伸手把镜面覆上一方帕子，「这镜子该擦了」。案上茶烟直上，屋里静得很。' },
+    { id: 'r_long_any', blood: 'long', trait: '', text:
+      '她抬手去扶窗棂，天边无端滚过一阵闷雷，日头却还好好挂着。她把手收回来，「怕是要落雨」。院里的旗幡纹丝不动，檐下晒着的几匹绸也没有一丝潮意。' },
+    { id: 'r_yu_any', blood: 'yu', trait: '', text:
+      '殿里门窗都闭着，她走过时，垂着的长幔却自下而上鼓了一下，像有谁从底下经过。她回头看了看，幔子已经垂好，「臣妾走得急了」。灯花稳稳的，阶前落着一层薄尘。' }
   ],
 
   /* 分叉终章：按血脉归三组落点，不写 12 套。
@@ -1625,8 +1902,93 @@ QZD.config = {
     /* 夜话最贴近榻前：允许沿 night → bed → side 逐级取段，
        夜间条件满足时也能读到 bed 池里适合夜里的段（用户 2026-11-17 要求）。 */
     { id: 'nightTalk',name: '夜话', trait: '-',            minTier: 2, costMult: 1.2, favor: 7, dote: 4, scene: 'night', desc: '不谈朝局，只说到更漏',   line: '「今夜风好，就让它这样罢。」', pools: ['night','bed','side'] },
-    { id: 'sleep',    name: '侍寝', trait: '-',            minTier: 0, costMult: 2,   favor: 0, dote: 0, scene: 'bed',   desc: '屏退左右，罗帐落下',     line: '', sleep: true }
+    { id: 'sleep',    name: '侍寝', trait: '-',            minTier: 0, costMult: 2,   favor: 0, dote: 0, scene: 'bed',   desc: '屏退左右，罗帐落下',           line: '', sleep: true }
   ],
+
+  /* 12-02 一起练（改自原「才艺」入口）：她不只陪着，还一同练同一件事。
+     主语是玩家（我的成长性爱好），她的才艺同步增长——两人一起成长。
+     - 选一个项目 → 我记成果（次数/时长/作品），她走 life.addPoints 加 skill 点、能升级涨属性；
+     - 她的 skill 若未学过会自动入门（LEARN_START_POINTS），不必先花钱学；
+     - 不给金钱/国力（成绩是「心的进度」）；少量喜爱宠爱，因为相处本身耗勤政；
+     - 台词守文风手册：景起—人承—物收，写两人一同练的姿态，不点破、不写过程。 */
+  JOINT_PRACTICE: {
+    ENABLED: true,
+    COST_MULT: 0.8,              /* 与日常才艺同档，比侍寝便宜 */
+    FAVOR: 4, DOTE: 2,           /* 一同练一次的小幅亲近 */
+    HER_POINTS: 2,               /* 她那边加的才艺点（每10点升1级） */
+    MY_MINUTES: 15,              /* 我的进度按「一次≈15分」记（无计时器，轻量） */
+    WORK_MAX: 80,                /* 一句成果最多字数 */
+    /* 12-02 按「爱好的类型」分组，妃子用类型对应特长：
+       每类型绑定一组她同练的才艺（sheSkills），优先挑她已习得的，成长才连贯；
+       没学过则取 sheSkills 首项自动入门。四类恰好覆盖玩家现实里的成长性爱好。 */
+    TYPES: [
+      { id:'work', name:'作品型', desc:'留下看得见的东西',
+        sheSkills:['善书','善画','能诗','精绣'], color:'#3E9E5B' },
+      { id:'compound', name:'复利型', desc:'越练越省脑子',
+        sheSkills:['善棋','通医'], color:'#3F7FBF' },
+      { id:'switch', name:'换脑型', desc:'用另一块脑，真休息',
+        sheSkills:['善琴','善扮'], color:'#8F6BB8' },
+      { id:'body', name:'身体型', desc:'落在身体上，强制停下',
+        sheSkills:['善舞','善扮'], color:'#D9A62E' }
+    ],
+    HOBBIES: [
+      /* 作品型：她同练笔墨类才艺 */
+      { id:'game',   name:'做游戏', type:'work', work:'版', prompt:'今天做了什么',
+        desc:'伏案造你的小世界，她在你身侧做自己的活计',
+        line:'夜色压着窗，案上摊着写满的纸。她坐在下首，替你把散乱的稿纸理齐，自己低头缝一小方绢帕。你停笔思索时她不出声，只把灯芯挑亮些。许久，你写下一行，她抬眼看了看，又垂下去。' },
+      { id:'diary',  name:'写日记', type:'work', work:'则', prompt:'今日记了什么',
+        desc:'一同伏案，各写各的，写完互看一眼',
+        line:'窗纸透进薄暮，她在你身侧铺开一张纸，笔尖落得很慢。你写一行，她也写一行，写到某处停住，像在斟酌字句。搁笔时她把纸推过来半寸，自己先笑了：「臣妾写得少。」' },
+      { id:'sketch', name:'速写',   type:'work', work:'幅', prompt:'画了什么',
+        desc:'随手落笔，不求工整，她在一旁也描她的稿',
+        line:'檐外日影斜了几分，她替你把纸铺平，指腹压住卷角。你落笔快，她看得仔细，自己却只慢慢描一枝半叶。收笔时纸上留白处，她添了一笔远山，「臣妾只会这个。」' },
+      { id:'notes',  name:'技术笔记', type:'work', work:'篇', prompt:'记下了什么',
+        desc:'把想明白的写下来，她抄她的帖',
+        line:'案上摊着两样纸，一样是你的，一样是她的。她先把镇纸挪正，压住卷角，见你写得急，便把茶盏推近些。你写一行，她临一行，窗下风翻过一页，纸角又平了。' },
+      /* 复利型：她同练棋/医这类越练越精的才艺 */
+      { id:'ai',      name:'探索AI', type:'compound', work:'得', prompt:'试出了什么',
+        desc:'你与书册问答不休，她在一旁推她的残局',
+        line:'案头书册翻了数回，你低声念着什么，她听不懂，也不打断，只把面前的棋摆成一局。你偶尔蹙眉，她便把棋子往你手边推半寸，「下一局，换个走法也好。」灯花爆了一声。' },
+      { id:'feynman', name:'费曼写作', type:'compound', work:'段', prompt:'讲清了什么',
+        desc:'把复杂的讲成大白话，她说她的脉案',
+        line:'你把话一句句写出来，说到难处便停。她搁下手中的册子，听你念了两遍，才道「臣妾听着，像是这个意思」，把她的本子推来，上面写满工整的小字。炉火无声，茶还温着。' },
+      { id:'english', name:'英语精读', type:'compound', work:'页', prompt:'读到哪里',
+        desc:'同摊一卷，各看各的，遇到难处互看一眼',
+        line:'灯芯结了小花，她把书往你那侧让了让。你指着一处问，她低头看了半晌，摇头，「这个字臣妾也不识。」两人相视一笑，翻过一页。更漏响了一声，她的指尖还按在页脚。' },
+      /* 换脑型：她同练琴/扮这类声色才艺 */
+      { id:'ukulele', name:'尤克里里', type:'switch', work:'曲', prompt:'弹了哪支',
+        desc:'你拨弦，她同抚一张琴',
+        line:'夜色压着窗纱，她与你隔一张琴坐下，你试两声，她接了半句。指法错处她不点破，只把自己的手腕放慢，等你跟上。弦上尾音散得慢，她低头把谱子翻过一页。' },
+      { id:'doodle',  name:'随手涂鸦', type:'switch', work:'张', prompt:'涂了什么',
+        desc:'不必成画，她在你旁边描她的样子',
+        line:'你随手在纸上画着，她凑近看了看，也不评，只取过另一张，照着自己的影子描起来。笔尖顿了顿，她把鬓边一缕发别到耳后，「这样画，可像？」纸角卷着，灯影稳稳的。' },
+      { id:'listen',  name:'听曲',   type:'switch', work:'支', prompt:'听了哪支',
+        desc:'什么都不做，只听一支曲子',
+        line:'她把案上的笔搁正，与你并坐听那支曲子。听到深处，她指尖在膝上轻轻点着拍子，眼睫垂着。曲子完了，屋里静了片刻，她才说「再来一遍罢」，手却没有去点。' },
+      /* 身体型：她同练舞这类身段才艺 */
+      { id:'run',     name:'跑步',   type:'body', work:'程', prompt:'跑了多远',
+        desc:'动起来，她在你跟前活动筋骨',
+        line:'晨光刚过檐角，她随你起身，把袖口束了束。你在廊下往来，她只立在一旁，跟着展了展肩、转了转腕。你停下时她递过帕子，额上并无汗，却陪着你喘了一口气。' },
+      { id:'stretch', name:'拉伸',   type:'body', work:'回', prompt:'拉开哪里',
+        desc:'舒展筋骨，她随你一同起身',
+        line:'她随你起身，双臂上举拉长背脊，衣袖滑落一截露出腕骨。转肩时她学你的样子，动作却轻得多。归位时两人一同站定，她把散落的发拢到耳后，窗外的日头正好。' }
+    ]
+  },
+
+  /* 11-29 沉浸呈现：时辰光影 + 镜头推近（纯 CSS/JS，不新增美术或音频文件）。
+     HOUR_BANDS 决定环境光基调；TIER_SCALE 决定立绘"镜头距离"——越亲近推得越近。
+     只作用呈现层，不改判定、不改存档、不碰文风边界。 */
+  IMMERSION: {
+    ENABLED: true,
+    HOUR_BANDS: [
+      { key:'dawn',  from:5,  to:9,  tint:'暖' },
+      { key:'day',   from:9,  to:17, tint:'明' },
+      { key:'dusk',  from:17, to:19, tint:'暮' },
+      { key:'night', from:19, to:29, tint:'夜' }   /* 29 = 次日 5 点 */
+    ],
+    TIER_SCALE: [1.0, 1.02, 1.045, 1.07],         /* 按浓度档 index 推近 */
+    BREATH_MS: 5200                                /* 呼吸微动周期，慢到不抢文字 */
+  },
 
   /* 相处方式的「可用片段池」：按 scene 依次尝试，前面的池有新鲜段就停，
      枯竭后再用后面的补（最后一个池允许冷却回退）。
@@ -2279,20 +2641,51 @@ QZD.config = {
        安定锁死80永不亡国。新口径：日目标8h(480分，见 STUDY.DAILY_TARGET_MIN)，
        分5档+回补削弱，昨天荒废今天补，正好第3天亡国、第7天复国。 */
     DAILY_TIERS: [
-      { key:'absent',    delta: -30, need:'noLogin' },              /* 完全没登录 */
-      { key:'idle',      delta: -28, need:'loginNoFocus' },          /* 登录但零专注 */
-      { key:'verylow',   delta: -26, need:'focusUnder2h' },          /* 专注<2h：工作很少 */
-      { key:'low',       delta: -10, need:'focus2toTarget' },        /* 2h~日目标：偏低 */
+      /* 11-24 B档加强：缺席/摸鱼痛感更明显。回补档(partial/full/exceptional)不动，
+         只惩罚不干活的天——干活仍能复国，守住「路永远留着」。 */
+      { key:'absent',    delta: -50, need:'noLogin' },              /* 完全没登录 */
+      { key:'idle',      delta: -40, need:'loginNoFocus' },          /* 登录但零专注 */
+      { key:'verylow',   delta: -35, need:'focusUnder2h' },          /* 专注<2h：工作很少 */
+      { key:'low2',      delta: -28, need:'focus2to4h' },            /* 2–4h：略有起色但远不够 */
+      { key:'low4',      delta: -20, need:'focus4to6h' },            /* 4–6h：接近了 */
+      { key:'low',       delta: -16, need:'focus6toTarget' },        /* 6h~日目标：差一口气 */
       { key:'partial',   delta: +6,  need:'focusMetCheckinNotAll' }, /* 专注达标但打卡没全 */
       { key:'full',      delta: +20, need:'focusMetCheckinAll' },    /* 专注达标+打卡全 */
       { key:'exceptional', delta: +35, need:'focusOver15xCheckinAll' } /* 11-21 超额档：≥1.5倍日目标+打卡全 */
     ],
-    VERYLOW_LINE_MIN: 120,    /* verylow 与 low 的分界：低于 2h 算「工作很少」 */
+    VERYLOW_LINE_MIN: 120,    /* verylow 与 low2 的分界：低于 2h 算「工作很少」 */
+    /* 11-24 扣减档细分：固定时长切 2h/4h/6h，与日目标(8h/10h)解耦——两档目标都 >6h。 */
+    LOW2_LINE_MIN: 240,       /* 4h：low2 → low4 */
+    LOW4_LINE_MIN: 360,       /* 6h：low4 → low（low 收窄为 6h~日目标） */
     EXCEPTIONAL_MULT: 1.5,    /* 超额档门槛：当日目标×1.5（工作日10h→15h / 周末8h→12h） */
     FOCUS_GAIN_PER_MIN: 0.1,  /* 即时回补（专注收工），按分钟线性；11-21 从0.4降到0.1 */
-    FOCUS_GAIN_CAP: 4,        /* 每日即时回补封顶；11-21 从12降到4，避免盖过日结算扣减 */
+    FOCUS_GAIN_CAP: 4,        /* 即时回补封顶；11-29 改为每 6h 窗口重置（原每日） */
+    GAIN_WINDOW_HOURS: 6,     /* 11-29：即时回补封顶的窗口长度，一天 4 次机会（用户定） */
     MEMORIAL_GAIN: 2,         /* 办结奏折即时回补 /封（每日封顶 +6） */
     MEMORIAL_GAIN_CAP: 6,
+
+    /* ---------- 11-26 作息：夜勤折价 + 早睡奖励 ----------
+       问题：机制在奖励熬夜。OUTPUT_TIERS 越久越赚（240 分以上 ×1.5），
+       而夜里干活没有任何折价 —— 通宵的"边际收益"反而最高。
+       处置：不砍产出（那会动到"按勤政反推分钟"的不变量），只让夜里的工
+       在【日档位】里折价，早收工另有奖励。惩罚与出路同时给。 */
+    NIGHT: {
+      START_HOUR: 22.5,       /* 夜勤窗口起点：22:30 起算夜勤 */
+      END_HOUR: 4,            /* 夜勤窗口终点：次日 04:00 收 */
+      DISCOUNT: 0.5,          /* 夜勤分钟在档位判定时只按 50% 计（熬夜事倍功半） */
+      EARLY_SLEEP_HOUR: 23,   /* 当日最后一次收工早于此时刻 → 早睡奖励 */
+      EARLY_SLEEP_BONUS: 2    /* 龙体康健：安定度 +2（一次性） */
+    },
+
+    /* ---------- 11-26 休息回执：让"真休息"有回报 ----------
+       旧设计里休息 0 产出、0 加成，而"越久越赚"明确奖励连续工作 ——
+       理性玩家会跳过休息。现在每歇满一次记一次回执，攒够回补安定度：
+       休息从"纯支出"变成"有回执的正反馈"。 */
+    REST_GAIN: {
+      MIN_MINUTES: 3,         /* 歇满这么多分钟才算一次有效休息 */
+      GAIN: 1,                /* 每次有效休息：安定度 +1 */
+      DAILY_CAP: 4            /* 每日回神封顶 +4 */
+    },
 
     /* 11-19 各级实体惩罚（叠加）：持续型比例 + 周期型(每12h)资源罚 */
     PENALTY: {
@@ -2354,6 +2747,21 @@ QZD.config = {
     SHALLOW_RESTORE_TOAST: '心绪稍宁 · 朝议渐息'
   },
 
+  /* 12-01 身份称号：七雄背景下的诸侯王 → 称帝。
+     默认国号「勤」，称帝节点＝帝阶最高阶「霸主」(id=bazhu)。
+     王阶段自称「寡人」、称帝后「朕」；总览显示「勤王 / 勤皇」。 */
+  TITLES: {
+    ENABLED: true,
+    DEFAULT_REALM: '勤',
+    EMPEROR_RANK_ID: 'bazhu',   /* 到这一阶才称帝（与 REGIME.RANKS 末阶一致） */
+    WANG_LABEL: '王',
+    HUANG_LABEL: '皇',
+    WANG_SELF: '寡人',
+    HUANG_SELF: '朕',
+    PROCLAIM_LOG: '既定霸业，乃称皇改元，四海同贺。',
+    PROCLAIM_TOAST: '称帝 · 霸业既成 · 从此称皇'
+  },
+
   /* 11-19 帝阶升级流：唯一条件＝本代累计专注分钟；亡国/传代归零重爬 */
   REGIME: {
     RANKS: [
@@ -2402,7 +2810,31 @@ QZD.config = {
     '#355C7D', '#6C5B7B', '#C06C84', '#F67280', '#8FAF9A', '#E2B857',
     '#7CA1A8', '#B57E5A', '#5B8C5A', '#A86B4C', '#4A7BA7', '#9B6A9C'
   ],
+  /* 12-01 珍宝阁货架图：豆包生成的 1080×1080 木质货架（4行×3列）。
+     图上文字/价格有误差且价格会随倍率变，故用动态标签覆盖在图的价格签上。
+     格子按 ITEMS 顺序逐行排列，坐标=价格签中心。 */
+  TREASURE_VIEW: {
+    ENABLED: true,
+    BASE: 'assets/works/treasure.jpg',   /* 豆包无字货架图：只有物品，无文字 */
+    VIEW: '0 0 1080 1080',
+    /* 标签放在每件物品下方的隔板上（不遮物品）。列 x=250/540/830，行 y=250/465/680/895 */
+    CELLS: [
+      { x:250, y:250 }, { x:540, y:250 }, { x:830, y:250 },
+      { x:250, y:465 }, { x:540, y:465 }, { x:830, y:465 },
+      { x:250, y:680 }, { x:540, y:680 }, { x:830, y:680 },
+      { x:250, y:895 }, { x:540, y:895 }, { x:830, y:895 }
+    ]
+  },
+
   SUBJECT_COLOR_NONE: '#9a9790',   /* 未分类 / 无课题：中性灰 */
+  /* 12-02 一起练是工作之外的爱好培养，不是课题：给它专属 id/名/色，
+     让所有用 subjectColor/subjectName 的图（网格/甘特/时间轴/饼图）自动用唯一色，
+     不再落进「未分类」的灰。色值刻意避开课题调色板，亮青蓝一眼可辨。 */
+  SUBJECT_SPECIAL: {
+    JOINT_ID: '__joint__',
+    JOINT_NAME: '一起练',
+    JOINT_COLOR: '#00A6A6'
+  },
 
   PORTRAIT_POOL: [
     'assets/images/001.jpg', 'assets/images/002.jpg', 'assets/images/003.jpg',

@@ -79,14 +79,96 @@
           (gap ? '（尚差 ' + gap + '）' : '（已可出征）') + '</p>' +
           '<div class="bar"><i style="width:' + nextPct + '%"></i></div>'
         : '<p class="today-line">十二城尽归版图，四海宾服。</p>') +
-      '<p class="page-foot" style="margin-top:10px">战力 ≥ 守备即可出征，必胜。军费为守备的 ' +
-        Math.round(C.COST_RATIO * 100) + '%，破城返还守备的 ' +
-        Math.round(C.REWARD_RATIO * 100) + '% 国力。</p>' +
+      '<p class="page-foot" style="margin-top:10px">出征必胜，但代价因打法而异：稳攻省名臣、强攻返还厚而折将、' +
+        '离间不遣名臣但费财费声望门槛。守军在国势动荡时会反扑，安定充足则疆土永固。</p>' +
     '</section>';
 
-    /* 属地贡赋并入本页：先「兵势」，再「可征之城」，最后「已归版图 + 贡赋合计」 */
-    var fief = (UI.fiefBlock && UI.fiefBlock.render) ? UI.fiefBlock.render() : '';
-    return head + C.TIERS.map(tierCard).join('') + fief;
+    /* 11-30 国势经营：把"皇帝的责任感"看得见——收入 vs 开销 vs 净额 + 近几日趋势 */
+    var econ = (function(){
+      if(!QZD.fisc || !QZD.fisc.summary) return '';
+      var sm = QZD.fisc.summary();
+      var sign = function(n){ return (n >= 0 ? '+' : '') + n; };
+      var cls = function(n){ return n >= 0 ? 'ok' : 'warn'; };
+      var netJ = sm.net.jinQian, netG = sm.net.guoJin;
+      /* 近 7 日净额小条（用 history 的 spend，income 无历史→只画开销趋势） */
+      var hist = (QZD.state.fisc && QZD.state.fisc.history) || {};
+      var days = Object.keys(hist).sort().slice(-7);
+      var bars = '';
+      if(days.length){
+        var mx = 1;
+        days.forEach(function(d){ mx = Math.max(mx, hist[d].spendJin || 0); });
+        bars = '<div class="fisc-spark">' + days.map(function(d){
+          var h = hist[d], v = h.spendJin || 0;
+          var pct = Math.round(v / mx * 100);
+          return '<i style="height:' + Math.max(4, pct) + '%" title="' +
+            d + ' 耗银 ' + v + '"></i>';
+        }).join('') + '</div>';
+      }
+      return '<section class="card fisc-card">' +
+        '<div class="card-head"><span class="card-title">国 势 经 营</span>' +
+          '<span class="card-note">属城 ' + sm.cities + ' 座 · 每日自动经营</span></div>' +
+        '<div class="fisc-body">' +
+          '<div class="realm-stats">' +
+            stat('日入 库银', UI.fmt.num(sm.income.jinQian)) +
+            stat('日耗 库银', UI.fmt.num(sm.upkeep.jinQian)) +
+            stat('库银净额', sign(netJ), cls(netJ)) +
+            stat('国力净额', sign(netG), cls(netG)) +
+          '</div>' +
+          /* 11-30 国势图：纯 SVG 元素，随属城/库银/兵力/安定真实变化 */
+          (QZD.realmMap && QZD.realmMap.render
+            ? '<div class="realm-map-box">' + QZD.realmMap.render() + '</div>' : '') +
+        '</div>' +
+        bars +
+        '<p class="page-foot" style="margin-top:8px">属地越多，守土养兵的开销越重——但贡赋也水涨船高。' +
+          '库银不足时量入为出，不会见底。这是治国的日常，不是惩罚。</p>' +
+      '</section>';
+    })();
+
+    /* 11-30 七雄对手：各国国力条 + 性格，让"对手"可见 */
+    var rivalsCard = (function(){
+      if(!QZD.hegemony || !QZD.hegemony.all) return '';
+      var list = QZD.hegemony.all();
+      var cap = (C.HEGEMONY && C.HEGEMONY.GROW_CAP) || 3000;
+      /* 12-01 旗帜：秦/赵有单列旗，其余五国用通用旗 + 代码叠字（省 5 张图）。
+         图缺失时静默回退到纯文字，不破坏布局。 */
+      var RM = QZD.realmMap || {};
+      function flagHtml(r){
+        var esc = (UI.fmt && UI.fmt.escape) ? UI.fmt.escape : function(s){ return String(s||''); };
+        if(RM.has && RM.has('flag_generic')){
+          if(r.id === 'qin' && RM.has('flag_qin')){
+            return '<img class="rival-flag" src="assets/elements/flag_qin.png" alt="秦旗">';
+          }
+          if(r.id === 'zhao' && RM.has('flag_zhao')){
+            return '<img class="rival-flag" src="assets/elements/flag_zhao.png" alt="赵旗">';
+          }
+          return '<span class="rival-flag-box"><img class="rival-flag" src="assets/elements/flag_generic.png" alt="">' +
+                 '<b>' + esc(r.name) + '</b></span>';
+        }
+        return '';
+      }
+      var rows = list.map(function(r){
+        var pct = Math.min(100, Math.round(r.power / cap * 100));
+        return '<div class="rival-row" title="' + UI.fmt.escape(r.desc) + '">' +
+          flagHtml(r) +
+          '<span class="rival-name">' + UI.fmt.escape(r.name) +
+            ' <small>' + UI.fmt.escape(r.persona) + '</small></span>' +
+          '<span class="rival-bar"><i style="width:' + pct + '%"></i></span>' +
+          '<span class="rival-num">' + r.power + '</span>' +
+        '</div>';
+      }).join('');
+      return '<section class="card rivals-card">' +
+        '<div class="card-head"><span class="card-title">七 雄</span>' +
+          '<span class="card-note">国力日长 · 勤政削之 · 势盛则边患频</span></div>' +
+        '<div class="rival-list">' + rows + '</div>' +
+        '<p class="page-foot" style="margin-top:6px">列国不因你停手而止步——每日按性格 grow。' +
+          '当前目标所在的国家，会被你的专注持续削弱；国力越盛，其城反扑越凶。</p>' +
+      '</section>';
+    })();
+
+    /* 12-01 改为一张地图：城池按国分色、点城出征；取消兵势/国势/七雄/可征之城/属地卡片。
+       若地图模块未加载（老缓存）则保留兵势卡兜底，确保页面不空。 */
+    var map = (QZD.worldMap && QZD.worldMap.render) ? QZD.worldMap.render() : '';
+    return map || (head + C.TIERS.map(tierCard).join(''));
   });
 
   /* 出征二次确认 */
@@ -96,30 +178,45 @@
 
     var city = QZD.conquest.cityById(btn.getAttribute('data-march'));
     if(!city) return;
-    var info = QZD.conquest.inspect(city);
-    if(!info.ok){
-      UI.toast(info.reason);
-      return;
-    }
+    var K = QZD.conquest;
 
-    UI.confirm(
-      '<div class="city-confirm">' +
-        '<p>御驾亲征「<b>' + city.name + '</b>」</p>' +
-        '<p class="card-note">守备 ' + city.defense + ' · 当前战力 ' + UI.fmt.num(info.power) +
-        ' · 军费国力 ' + info.cost + '</p>' +
-        '<p class="card-note">克城后：国力 +' + QZD.formulas.captureGuoJin(city) +
-        ' · 声望 +' + city.shengWang + '，并开始收取贡赋。</p>' +
-      '</div>',
-      function(){
-        var res = QZD.conquest.march(city.id);
-        if(!res.ok){
-          UI.toast(res.error);
-          return;
-        }
-        UI.toast('克复「' + city.name + '」 · 声望 +' + res.reward.shengWang);
-        UI.onStateChanged();
-      },
-      { title: '出 征', okText: '御驾亲征' }
-    );
+    /* 11-29 三策略选择：确定性取舍，明码标价，不随机赌博。 */
+    var strategies = K.strategies();
+    var rows = strategies.map(function(S){
+      var si = K.inspect(city, S.id);
+      var need = Math.ceil(city.defense * S.powerMult);
+      var cost = Math.ceil(QZD.formulas.marchCost(city) * S.costMult);
+      var rew = Math.floor(QZD.formulas.captureGuoJin(city) * S.rewardMult);
+      var sw = Math.floor(city.shengWang * S.shengMult);
+      var wearTxt = S.wearMinisters ? ('名臣磨损 ×' + S.wearMult) : '不遣名臣';
+      return '<button class="strategy-row' + (si.ok ? '' : ' disabled') + '" data-strategy="' + S.id +
+        '"' + (si.ok ? '' : ' disabled') + '>' +
+        '<span class="sr-name">' + S.name + '</span>' +
+        '<span class="sr-desc">' + S.desc + '</span>' +
+        '<span class="sr-nums">需战力 ' + need + ' · 军费 ' + cost + ' · 国力+' + rew + ' 声望+' + sw +
+        ' · ' + wearTxt + '</span>' +
+        (si.ok ? '' : '<span class="sr-reason">' + si.reason + '</span>') +
+        '</button>';
+    }).join('');
+
+    var m = UI.modal({
+      title: '出 征 · ' + city.name,
+      body: '<div class="strategy-pick"><p class="card-note">守备 ' + city.defense +
+        ' · 当前战力 ' + UI.fmt.num(K.power()) + ' · 选定一种打法（必胜，代价不同）</p>' + rows + '</div>',
+      ok: false, cancelText: '再想想'
+    });
+    var root = m && m.root;
+    if(!root) return;
+    function onPick(e){
+      var b = e.target.closest('[data-strategy]');
+      if(!b || b.disabled) return;
+      var sid = b.getAttribute('data-strategy');
+      if(m.close) m.close();
+      var res = K.march(city.id, sid);
+      if(!res.ok){ UI.toast(res.error); return; }
+      UI.toast(K.strategyById(sid).name + '克复「' + city.name + '」 · 声望 +' + res.reward.shengWang);
+      UI.onStateChanged();
+    }
+    root.addEventListener('click', onPick);
   });
 })();

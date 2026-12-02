@@ -147,7 +147,7 @@
   }
 
   function buildCard(p, paused){
-    var mem = QZD.memorials.find(p.boundMemorialId);
+    var mem = p.boundMemorialId ? QZD.memorials.find(p.boundMemorialId) : null;
     var comp = p.companionId ? QZD.harem.consortById(p.companionId) : null;
     var compHtml = '';
     if(comp){
@@ -184,23 +184,27 @@
       '<div class="pomo-card' + (paused ? ' paused' : '') + (pomoCompact ? ' compact' : '') + '" id="pomo-card">' +
         '<div class="pomo-head">' +
           '<span class="pomo-title">' + (paused ? '已暂停' : '专注中') + '</span>' +
-          '<span class="badge ok">正计时</span>' + headBtns +
+          '<span class="badge ok">' + (p.mode === 'joint' ? '一同练' : '正计时') + '</span>' + headBtns +
         '</div>' +
         '<p class="pomo-mem">' + UI.fmt.escape(boundTitle()) + '</p>' +
         '<div class="pomo-clock" id="pomo-clock">00:00</div>' +
         '<p class="pomo-sub" id="pomo-sub"></p>' +
         compHtml +
-        '<div class="pomo-gains">' +
-          '<span class="g-qin" id="pomo-g-qin">勤政+0</span>' +
-          '<span class="g-jin" id="pomo-g-jin">金钱+0</span>' +
-          '<span class="g-guo" id="pomo-g-guo">国力+0</span>' +
-        '</div>' +
+        /* 12-02 一起练不显示国库资源，改显示"心的进度" */
+        (p.mode === 'joint'
+          ? '<div class="pomo-gains joint-gains"><span>只记成长 · 不入库房钱粮</span></div>'
+          : '<div class="pomo-gains">' +
+            '<span class="g-qin" id="pomo-g-qin">勤政+0</span>' +
+            '<span class="g-jin" id="pomo-g-jin">金钱+0</span>' +
+            '<span class="g-guo" id="pomo-g-guo">国力+0</span>' +
+          '</div>') +
         '<p class="pomo-cum" id="pomo-cum"></p>' +
         '<div class="pomo-btns">' +
           '<button class="btn primary" data-pomo="finish">完成并退出</button>' +
+          '<button class="btn ghost" data-pomo="rest">歇一歇 · 回场续同一折</button>' +
           '<button class="btn ghost" data-pomo="abandon">暂 离</button>' +
         '</div>' +
-        '<p class="pomo-note">完成＝全额 · 暂离＝五成</p>' +
+        '<p class="pomo-note">歇一歇＝暂停计时去放松，续上同一折 · 暂离＝五成</p>' +
       '</div>';
   }
 
@@ -215,14 +219,18 @@
     var p = QZD.state.pomodoro;
     var elapsed = QZD.pomodoro.elapsedSec(Date.now());
     var perMin = F.perMinuteGain();
-    var mem = QZD.memorials.find(p.boundMemorialId);
+    var isJoint = p.mode === 'joint';
+    var mem = p.boundMemorialId ? QZD.memorials.find(p.boundMemorialId) : null;
     setText(card, '#pomo-clock', clock(elapsed));
     setText(card, '#pomo-sub', '本次已专注 ' + Math.floor(elapsed / 60) + ' 分钟' +
-      (mem ? ' · 此折累计 ' + Math.round((mem.focusMin || 0) + QZD.pomodoro.realizedMinutes()) +
-        ' 分 / ' + ((mem.sessions || 0) + 1) + ' 次' : ''));
-    setText(card, '#pomo-g-qin', '勤政+' + Math.floor(perMin.qinZheng * elapsed / 60));
-    setText(card, '#pomo-g-jin', '金钱+' + Math.floor(perMin.jinQian * elapsed / 60));
-    setText(card, '#pomo-g-guo', '国力+' + Math.floor(perMin.guoJin * elapsed / 60));
+      (isJoint ? ' · 与她一同练' :
+        (mem ? ' · 此折累计 ' + Math.round((mem.focusMin || 0) + QZD.pomodoro.realizedMinutes()) +
+          ' 分 / ' + ((mem.sessions || 0) + 1) + ' 次' : '')));
+    if(!isJoint){
+      setText(card, '#pomo-g-qin', '勤政+' + Math.floor(perMin.qinZheng * elapsed / 60));
+      setText(card, '#pomo-g-jin', '金钱+' + Math.floor(perMin.jinQian * elapsed / 60));
+      setText(card, '#pomo-g-guo', '国力+' + Math.floor(perMin.guoJin * elapsed / 60));
+    }
     setText(card, '#pomo-cum', mem ? ('此折累计 ' +
       Math.round((mem.focusMin || 0) + QZD.pomodoro.realizedMinutes()) + ' 分 · ' +
       ((mem.sessions || 0) + 1) + ' 次') : '');
@@ -329,6 +337,22 @@
         var ideaBtn = e.target.closest('[data-pomo="idea"]');
         if(ideaBtn){ openQuickIdea(); return; }
 
+      /* 歇一歇：暂停当前专注（保留上下文），进入微休息；续上恢复同一场 */
+      var restBtn = e.target.closest('[data-pomo="rest"]');
+      if(restBtn){
+        if(QZD.pomodoro.isActive() && QZD.pomodoro.pauseForRest){
+          var pr = QZD.pomodoro.pauseForRest();
+          if(pr && pr.ok === false){ UI.toast(pr.error || '当前无法歇息'); return; }
+        }
+        if(QZD.ui.rest && QZD.ui.rest.open){
+          /* 12-01 手动入口同样跟随犯困建议 */
+          var suggest = (QZD.rest && QZD.rest.suggestMethod) ? QZD.rest.suggestMethod() : null;
+          QZD.ui.rest.open({ method: suggest || 'breath', trigger:'manual' });
+        }
+        render();
+        return;
+      }
+
       var collapseBtn = e.target.closest('[data-pomo="collapse"]');
       if(collapseBtn){ pomoCompact = !pomoCompact; persistCompact(); render(); return; }
 
@@ -401,13 +425,25 @@
             UI.toast((res && res.error) || '当前不在专注中');
             return;
           }
-          UI.toast('已收工 · ' + (res.title || '') + ' · ' + res.minutes +
-            ' 分钟，全额结算' + (res.subtaskDone ? '，小目标已完成' : ''));
+          /* 12-01 结算播报统一走 tick.announce：安定度回补 / 妃子练习点 / 收工剧情 /
+             场次计数 / 提示音 / 自动休息层 全在里面（此前手动收工只弹自己的 toast，
+             这些副作用一个都没触发 —— 是接线断裂，不是数值问题）。
+             deferRest=true：进展速记弹窗先关，休息层等弹窗关了再拉，不叠两个弹层。 */
+          var rep = (QZD.tick && QZD.tick.announce)
+            ? QZD.tick.announce(res, {deferRest:true}) : null;
           notifyFinish(res);
           render();               /* 立即收浮层 / 关悬浮窗 */
           UI.onStateChanged();
           if(res.type === 'finished'){
-            setTimeout(function(){ promptProgress(res); }, 80);
+            setTimeout(function(){
+              promptProgress(res, function(){
+                /* 进展速记关掉后再拉休息层（收工每 2 场一次，带落点续回同一折） */
+                if(rep && rep.restDue && QZD.ui.rest && QZD.ui.rest.open){
+                  var suggest = (QZD.rest && QZD.rest.suggestMethod) ? QZD.rest.suggestMethod() : null;
+                  QZD.ui.rest.open({ method: suggest || 'breath', trigger:'auto', event:res });
+                }
+              });
+            }, 80);
           }
         } catch(err){
           UI.toast('收工异常：' + ((err && err.message) ? err.message : err));
@@ -419,7 +455,8 @@
       if(act === 'abandon'){
         if(inFloatHost){
           var r2 = QZD.pomodoro.abandon();
-          UI.toast(r2.type === 'abandoned' ? '已退出 · 按五成计入（独立窗）' : '专注已结束');
+          /* 12-01 暂离同样走 announce：五成结算的副作用与提示音不丢 */
+          if(QZD.tick && QZD.tick.announce) QZD.tick.announce(r2);
           render();   /* 关闭独立窗 + 清空页面浮层 */
           if(r2 && r2.type === 'abandoned') setTimeout(function(){ promptAbandonReason(r2); }, 80);
           return;
@@ -431,7 +468,7 @@
           function(){
             try {
               var res = QZD.pomodoro.abandon();
-              UI.toast(res.type === 'abandoned' ? '已退出 · 按五成计入' : '专注已结束');
+              if(QZD.tick && QZD.tick.announce) QZD.tick.announce(res);
               render();               /* 先收浮层，保证窗口一定关上 */
               UI.onStateChanged();
               if(res.type === 'abandoned') setTimeout(function(){ promptAbandonReason(res); }, 80);
@@ -924,7 +961,9 @@
     var today = QZD.stateIO.todayStr();
     if(st.imperialDate === today) return '';
     var min = st.doneMin || 0, bank;
-    if(min >= 120)      bank = ['今日勤勉，朕心甚慰。', '勤政如此，江山可期。'];
+    /* 12-01 自称随身份：王用「寡人」、皇用「朕」 */
+    var self = (QZD.titles && QZD.titles.current) ? QZD.titles.current().self : '朕';
+    if(min >= 120)      bank = ['今日勤勉，' + self + '心甚慰。', '勤政如此，江山可期。'];
     else if(min >= 60)  bank = ['尚可。持之以恒，必有进境。', '今日尚勤，勿骄勿怠。'];
     else if(min >= 30)  bank = ['略见成效，然未足也。', '半日之功，明日再进一步。'];
     else                bank = ['今日略显懈怠，明日补之。', '起步虽晚，犹未为迟。'];
@@ -933,16 +972,26 @@
     return bank[Math.floor(Math.random() * bank.length)];
   }
 
-  /* 收工后记一句「本次进展」：进周报「本周进展」；可跳过 */
-  function promptProgress(res){
-    if(!QZD.plan || !QZD.plan.addProgress) return;
+  /* 收工后记一句「本次进展」：进周报「本周进展」；可跳过。
+     after：弹窗关闭（保存/跳过/点遮罩）后的回调 —— 12-01 起用于接着拉休息层，
+     保证「进展速记」与「微休息」两个弹层不同时叠在屏幕上。 */
+  function promptProgress(res, after){
+    if(!QZD.plan || !QZD.plan.addProgress){ if(after) after(); return; }
     var imp = imperialLine();
+    var isJoint = !!(res.jointResult);
     UI.modal({
-      title: '本次进展',
+      title: isJoint ? '一同练 · 记下成果' : '本次进展',
       body: (imp ? '<p class="imperial">御批：' + imp + '</p>' : '') +
-        '<p class="card-note">用一句话记下这次做了什么（可跳过）。会进周报的「本周进展」。</p>' +
+        '<p class="card-note">' +
+          (isJoint
+            ? '这 ' + Math.round(res.minutes) + ' 分你们一同练的，留一句成果（可跳过）。收入作品集。'
+            : '用一句话记下这次做了什么（可跳过）。会进周报的「本周进展」。') +
+        '</p>' +
         '<div class="field"><textarea id="pomo-progress" rows="3" maxlength="200" ' +
-          'placeholder="如：CPW 电极宽度扫到 40μm，50Ω 出现在 1.8mm 附近"></textarea></div>',
+          (isJoint
+            ? 'placeholder="如：把窗外的雨写进了日记"'
+            : 'placeholder="如：CPW 电极宽度扫到 40μm，50Ω 出现在 1.8mm 附近"') +
+          '></textarea></div>',
       ok: true,
       okText: '保存',
       cancelText: '跳过',
@@ -956,10 +1005,15 @@
             memorialId: res.memorialId || null,
             title: res.title || ''
           });
-          UI.toast('进展已记录');
+          /* 12-02 一起练：把这句成果补进作品集（进度/她的才艺已在收工时记） */
+          if(res.jointResult && QZD.jointPractice && QZD.jointPractice.addWork)
+            QZD.jointPractice.addWork(res.jointResult.hobbyId, text);
+          UI.toast(res.jointResult ? '成果已收入作品集' : '进展已记录');
         }
         UI.onStateChanged();
-      }
+        if(after) after();
+      },
+      onCancel: function(){ if(after) after(); }
     });
   }
 

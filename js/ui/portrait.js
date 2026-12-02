@@ -67,9 +67,14 @@
      - Live2D：仅当 opts.model 存在时渲染容器，挂载后由名册页 mount 钩子调用 QZD.live2d.mount。
      - 占位：提示"暂无立绘"，并指引放置路径。 */
   function femaleImage(img, alt){
-    /* loading=lazy 视口外不加载；decoding=async 避免图片解码阻塞主线程（手机端防卡） */
+    /* 12-01 修复刷新后立绘变占位：
+       旧版 loading="lazy" 在快速切页/DOM 重建时会漏加载甚至误触发 onerror，
+       一旦 onerror 就把 <img> 永久替换成占位小人（刷新后"图没了"）。
+       妃嫔立绘是核心视觉且数量少，改为 eager 立即加载；onerror 先重试一次
+       （去 query 参数 + 换未编码路径），仍失败才回退占位。 */
     return '<img class="portrait-img" src="' + esc(img) + '" alt="' + esc(alt || '') +
-      '" loading="lazy" decoding="async" onerror="QZD.portrait.imgError(this)">';
+      '" loading="eager" decoding="async" data-retry="0" ' +
+      'onerror="QZD.portrait.imgError(this)">';
   }
 
   function l2dContainer(model, alt){
@@ -174,7 +179,25 @@
 
   /* 静态图加载失败时的回退：改用按名称生成的程序化立绘 */
   function imgError(el){
-    var wrap = el && el.parentNode;
+    if(!el) return;
+    var src = el.getAttribute('src') || '';
+    var retry = parseInt(el.getAttribute('data-retry') || '0', 10);
+    /* 12-01 瞬时加载失败先重试一次：刷新/切页时 DOM 重建可能让首加载落空，
+       直接换占位会误伤。重试解码一次，仍失败才回退。 */
+    if(retry < 1 && src){
+      el.setAttribute('data-retry', String(retry + 1));
+      /* 去掉查询串（缓存 bust 参数可能导致 404），并尝试解码后的原始路径 */
+      var clean = src.split('?')[0];
+      try { clean = decodeURIComponent(clean); } catch(e){}
+      if(clean !== src){
+        el.src = clean;
+        return;
+      }
+      /* 路径相同则加时间戳重试一次，绕开可能的瞬时缓存错误 */
+      el.src = clean + '?r=' + Date.now();
+      return;
+    }
+    var wrap = el.parentNode;
     if(wrap) wrap.innerHTML = femaleProcedural(el.getAttribute('alt') || '', el.getAttribute('alt') || '妃');
   }
 

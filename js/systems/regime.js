@@ -84,6 +84,12 @@
     var toast = (R.RANK_UP_TOAST || '帝阶晋升 · {name}').replace('{name}', name).replace('{slots}', slots);
     try { QZD.stateIO.pushLog('regime', log); } catch(e){}
     try { QZD.ui.toast(toast); } catch(e){}
+    /* 12-01 称帝：到霸主阶才由王称皇，给专属起居注与提示 */
+    var T = QZD.config.TITLES || {};
+    if(T.ENABLED !== false && d.id === (T.EMPEROR_RANK_ID || 'bazhu')){
+      try { QZD.stateIO.pushLog('regime', T.PROCLAIM_LOG || '既定霸业，乃称皇改元。'); } catch(e){}
+      try { QZD.ui.toast(T.PROCLAIM_TOAST || '称帝 · 从此称皇'); } catch(e){}
+    }
     /* 御极纪：帝阶由本代累计专注推进，升阶时讲一段回头路 */
     if(QZD.emperorStory)
       QZD.emperorStory.onEvent('rank', { from: from, to: to });

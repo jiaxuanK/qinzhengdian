@@ -95,11 +95,26 @@
       var counted = QZD.userpics.count();
       if(!counted || !counted.then){ startAfterAssets(); return; }
       /* 国内 WebView 里 IDB 偶发挂起：最多等 1.5s，绝不卡住进殿。 */
+      var timedOut = false;
       return Promise.race([
         counted,
-        new Promise(function(res){ setTimeout(function(){ res(0); }, 1500); })
+        new Promise(function(res){ setTimeout(function(){ timedOut = true; res(0); }, 1500); })
       ]).then(function(n){
-        if(!n) return null;
+        if(!n){
+          /* 1.5s 超时：先渲染不卡进殿；但 IDB 若随后返回，仍要补绑定+重绘，
+             否则 c.img 是空 → 妃子显示程序化头像（「立绘老是丢失」的根因之一）。 */
+          counted.then(function(lateN){
+            if(!lateN || !QZD.userpics.applyToGame) return;
+            return QZD.userpics.applyToGame().then(function(r){
+              if(!r || !(r.rebound > 0)) return;
+              /* UI 可能还没 init（超时分支先渲染）——等一帧再重绘，确保立绘绑定后可见 */
+              setTimeout(function(){
+                if(QZD.ui && QZD.ui.renderPage) QZD.ui.renderPage();
+              }, 60);
+            });
+          }).catch(function(){});
+          return null;
+        }
         return QZD.userpics.applyToGame();
       }).then(function(){ startAfterAssets(); }).catch(function(){ startAfterAssets(); });
     }

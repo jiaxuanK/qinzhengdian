@@ -12,6 +12,22 @@
   "lang": "zh-CN",
   "dir": "ltr",
   "categories": ["productivity", "education", "entertainment"],
+  "shortcuts": [
+    {
+      "name": "开始专注",
+      "short_name": "专注",
+      "description": "直达今日勤政页开工",
+      "url": "./index.html#summary/pomodoro",
+      "icons": [{ "src": "assets/pwa/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "御案奏折",
+      "short_name": "奏折",
+      "description": "查看与新建奏折",
+      "url": "./index.html#research/memorials",
+      "icons": [{ "src": "assets/pwa/icon-192.png", "sizes": "192x192" }]
+    }
+  ],
   "icons": [
     {
       "src": "assets/pwa/icon-192.png",

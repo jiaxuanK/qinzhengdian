@@ -75,8 +75,10 @@
   function addPoints(c, n, skillName){
     var l = L(c);
     var name = skillName || l.primary || l.hobby;
-    n = (Number(n) || 0) + (QZD.bloodTalent ? QZD.bloodTalent.hobbyPointBonus(c) : 0);
+    var tb = QZD.bloodTalent ? QZD.bloodTalent.hobbyPointBonus(c) : 0;
+    n = (Number(n) || 0) + tb;
     if(n <= 0) return;
+    if(tb > 0 && QZD.bloodTalent.announce) QZD.bloodTalent.announce('草木灵之惠 · ' + name + ' +' + tb);
     /* 总点（兼容旧字段） */
     l.points += n;
     l.weekPoints += n;
@@ -308,6 +310,19 @@
     summary: summary,
     grantWish: grantWish,
     learnSkill: learnSkill,
+    /* 12-02 一起练：外部给妃子加才艺点（内部 addPoints 的受控出口）。
+       只加练习点、走原来的升级/属性联动，不碰私房钱（学新才艺仍走 learnSkill）。 */
+    practice: function(c, n, skillName){
+      if(!c || !(n > 0)) return { ok:false };
+      var names = CFG.SKILL_NAMES || [];
+      if(skillName && names.indexOf(skillName) < 0) return { ok:false, error:'并无这门才艺' };
+      var l = L(c);
+      var isNew = skillName && !l.skills[skillName];
+      if(isNew) l.skills[skillName] = { points:0, level:0 };  /* 一同练即入门，不花钱 */
+      addPoints(c, n, skillName);
+      QZD.stateIO.save();
+      return { ok:true, isNew:isNew, skill:skillName, points:l.skills[skillName].points };
+    },
     setPrimary: setPrimary,
     focusPoints: focusPoints,
     of: of,

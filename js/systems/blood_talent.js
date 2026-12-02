@@ -61,9 +61,15 @@
   function hobbyPointBonus(c){ return forConsort(c, 'hobby_point'); }
 
   /* 陪伴奖励：羽人 +1；夜间（19:00–06:00）再叠山鬼 +1 */
+  function companionFavorDetail(c){
+    var h = new Date().getHours(), night = (h >= 19 || h < 6), out = [];
+    var yu = forConsort(c, 'companion_favor'), shan = night ? forConsort(c, 'night_favor') : 0;
+    if(yu > 0) out.push({ name:'羽人', value:yu });
+    if(shan > 0) out.push({ name:'山鬼', value:shan });
+    return out;
+  }
   function companionFavorBonus(c){
-    var h = new Date().getHours(), night = (h >= 19 || h < 6);
-    return forConsort(c, 'companion_favor') + (night ? forConsort(c, 'night_favor') : 0);
+    return companionFavorDetail(c).reduce(function(s, x){ return s + x.value; }, 0);
   }
   /* 精读完成：给鲛人（最高一位）加喜爱 */
   function readingFavorBonus(){
@@ -103,10 +109,19 @@
     });
   }
 
+  /* 12-02：天赋入账写起居注，让「来源可见」。不弹窗、不打断——
+     玩家在起居注里能看到「巫祝之惠 · 勤政 +1」，才知道数字为何涨。 */
+  function announce(text){
+    if(QZD.stateIO && QZD.stateIO.pushLog) QZD.stateIO.pushLog('talent', text);
+  }
+  function titleOf(c){ return (c && c.name) ? c.name : '她'; }
+
   QZD.bloodTalent = {
     enabled: enabled, talentOf: talentOf, describe: describe, list: list,
+    announce: announce,
     initConsort: initConsort, doteCapBonus: doteCapBonus,
     summonDoteBonus: summonDoteBonus, companionFavorBonus: companionFavorBonus,
+    companionFavorDetail: companionFavorDetail,
     hobbyPointBonus: hobbyPointBonus, readingFavorBonus: readingFavorBonus,
     onFocusTick: onFocusTick
   };

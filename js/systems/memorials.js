@@ -471,8 +471,22 @@
       this.flash.until = m.finishedAt + 1500;
       QZD.stateIO.pushLog('memorial', '奏折办结：' + m.title + ' · 累计专注 ' +
         Math.round(m.focusMin || 0) + ' 分 / ' + (m.sessions || 0) + ' 次');
+      /* 11-29 超额判定入口 B：办结后若当日≥8h 且奏折全清 → 判超额。
+         与收工入口共用 study.checkOvertime（内部 6h 窗口去重），不会重复发。 */
+      var overtimeBonus = null;
+      if(QZD.study && QZD.study.checkOvertime){
+        var ot = QZD.study.checkOvertime();
+        if(ot && ot.ok && ot.reward){
+          QZD.resources.add(ot.reward);
+          overtimeBonus = ot.reward;
+          var names = { qinZheng:'勤政', jinQian:'金钱', guoJin:'国力', shengWang:'声望' };
+          var txt = Object.keys(ot.reward).map(function(k){ return (names[k]||k) + ' +' + ot.reward[k]; }).join(' · ');
+          QZD.stateIO.pushLog('memorial', '超额完成 · 嘉赏 · ' + txt);
+          try { QZD.ui.toast('超额完成 · ' + txt); } catch(e){}
+        }
+      }
       QZD.stateIO.save();
-      return { ok: true, memorial: m };
+      return { ok: true, memorial: m, overtimeBonus: overtimeBonus };
     }
   };
 })();
