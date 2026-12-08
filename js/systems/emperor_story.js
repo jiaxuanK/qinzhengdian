@@ -84,6 +84,16 @@
     else if(type === 'abandoned'){ r.abandoned++; }
     return r;
   }
+  /* 12-06 阶段剧情分支：按本代至此的真实专注分量定档。
+     日均 = focusMin / 已过天数；stall 几乎没坐 / short 不够 / met 到位 / over 超额。 */
+  function stateKeyOf(r){
+    var days = Math.max(1, dayIndex());
+    var avg = Math.max(0, Number(r && r.focusMin) || 0) / days;
+    if(avg < 60) return 'stall';
+    if(avg < 480) return 'short';
+    if(avg < 600) return 'met';
+    return 'over';
+  }
   function fmt(tpl, vars){
     return String(tpl || '').replace(/\{([^}]+)\}/g, function(m, k){
       return vars[k] == null ? '' : String(vars[k]);
@@ -161,6 +171,9 @@
     var ch = chapters[idx];
     if(!ch) return { ok:false, reason:'本代治国格已四章俱全' };
     if(!force && dayIndex() < (ch.day || 1)) return { ok:false, reason:'未到章节之日' };
+    /* 按本代真实专注状态选分支文案（无 BY_STATE 的章节走原 text） */
+    var skey = stateKeyOf(r);
+    var chapterText = (ch.BY_STATE && ch.BY_STATE[skey]) ? ch.BY_STATE[skey] : ch.text;
     var style = growthStyle(r);
     var vars = {
       day: dayIndex(), firstLine:firstLine(r), focusLine:focusLine(r),
@@ -176,7 +189,7 @@
       ok:true, kind:'emperor', event:'growth',
       lineId:ch.id, lineName:'治国格 · ' + ch.name,
       title:'治国格 · 第 ' + (idx + 1) + ' 章 · ' + ch.name,
-      text:fmt(ch.text, vars), reason:fmt(ch.reason, vars),
+      text:fmt(chapterText, vars), reason:fmt(ch.reason, vars),
       attrNote:growthEvidence(r), reward:reward,
       generation:generation(), dayIndex:dayIndex(),
       rank:regime().rank || 1,
@@ -430,7 +443,12 @@
       (res.attrNote ? '　【' + res.attrNote + '】' : '') +
       (reward.log ? '　' + reward.log : ''));
     QZD.stateIO.save();
-    if(QZD.story && QZD.story.queuePresent){
+    /* 12-07 启动弹窗合并：extra.silent 时只写起居注、不弹窗（开机剧情已占一个弹窗位）。
+       行为（bumpGrowth/奖赏/起居注）全部照常，只是不重复弹模态窗。 */
+    if(extra.silent){
+      res.queued = false;
+      res.silent = true;
+    }else if(QZD.story && QZD.story.queuePresent){
       QZD.story.queuePresent(res);
       res.queued = true;
     }else if(QZD.ui && QZD.ui.toast){

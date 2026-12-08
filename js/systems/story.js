@@ -38,6 +38,9 @@
        旧档无此字段 → 补空对象；不预填 recentFragments，让老玩家也能把库轮一遍。 */
     if(!g.seen || typeof g.seen !== 'object' || Array.isArray(g.seen)) g.seen = {};
     if(!g.lastSummon || typeof g.lastSummon !== 'object') g.lastSummon = null;
+    /* 12-06 收工微剧情：防重复游标 + 上一段回响（旧档补空） */
+    if(!g.echoIdx || typeof g.echoIdx !== 'object' || Array.isArray(g.echoIdx)) g.echoIdx = {};
+    if(!g.lastEcho || typeof g.lastEcho !== 'object') g.lastEcho = null;
     /* 共忆：陪伴账本按妃子分开记，首触认领后三章只写她 */
     if(!g.shared || typeof g.shared !== 'object' || Array.isArray(g.shared)){
       g.shared = { version:1, byConsort:{}, lastConsortId:'', history:[] };
@@ -1070,8 +1073,12 @@
         esc(mode.name) + ' · ' + esc(mode.desc) + '　情感浓度 ' +
         esc(inti.name) + '（' + inti.score + '）</div>' +
       (f ? para(f.text) : '') +
-      (mode.line ? para(mode.line) : '') +
+      (!(res && res.skipModeLine) && mode.line ? para(mode.line) : '') +
       para(res && res.dialogue ? res.dialogue.text : '') +
+      (res && res.exchange && res.exchange.encourage
+        ? '<p class="talk-encourage">' + esc(res.exchange.encourage) + '</p>' : '') +
+      (res && res.exchange && res.exchange.memory
+        ? '<p class="talk-memory">' + esc('她记住了：' + res.exchange.memory) + '</p>' : '') +
       '<p style="opacity:.6;font-size:12px;margin:0">喜爱 +' +
         esc(String(res && res.favorGain || 0)) + ' · 宠爱 +' +
         esc(String(res && res.doteGain || 0)) + '　这一场也已记入起居注。</p>';
@@ -1371,6 +1378,74 @@
     return roll(ctx);
   }
 
+  /* 12-06 收工微剧情：每次专注结束都有一段，按这一场的情况取，不固定。
+     独立于 S1 剧情线的 55% 判定——这是"每次都出"的即时回执。
+     优先级：特殊标记（离席/一起练/闭关/超额/效率/办折）> 分钟档。
+     带防重复游标（同类不连出同一句）；写起居注 + 存 state.story.lastEcho 供收工卡显示。 */
+  function focusEcho(result, changes){
+    var cfg = QZD.config.FOCUS_ECHO || {};
+    if(cfg.ENABLED === false) return null;
+    var r = result || {};
+    var ch = changes || {};
+    var min = Math.max(0, Math.round(Number(r.minutes) || 0));
+    var bank = cfg.BY_MINUTES || {};
+    var key = min < 60 ? 'short' : (min < 120 ? 'mid' : (min < 240 ? 'long' : 'epic'));
+    var marks = cfg.MARK_PRIORITY || [];
+    var hit = '';
+    for(var i=0;i<marks.length;i++){
+      var mk = marks[i];
+      var on = (mk === 'away' && (r.awayLostMin||0) >= 1) ||
+               (mk === 'joint' && !!r.isJoint) ||
+               (mk === 'retreat' && !!r.retreatBonus) ||
+               (mk === 'overtime' && !!r.overtimeBonus) ||
+               (mk === 'efficiency' && !!r.efficiencyBonus) ||
+               (mk === 'memorial' && !!r.memorialId);
+      if(on){ hit = mk; break; }
+    }
+    var lines = hit ? ((cfg.BY_MARK||{})[hit] || []) : (bank[key] || []);
+    if(!lines.length) lines = [cfg.DEFAULT || '收工了。'];
+    /* 防重复：同库记住上次下标，下次换一句 */
+    var st = S();
+    if(!st.echoIdx || typeof st.echoIdx !== 'object' || Array.isArray(st.echoIdx)) st.echoIdx = {};
+    var ck = hit || key;
+    var prev = (typeof st.echoIdx[ck] === 'number') ? st.echoIdx[ck] : -1;
+    var idx = lines.length > 1 ? (prev + 1 + Math.floor(Math.random()*(lines.length-1))) % lines.length : 0;
+    if(idx === prev) idx = (idx + 1) % lines.length;
+    st.echoIdx[ck] = idx;
+    var text = String(lines[idx] || '').replace(/\{min\}/g, String(min));
+    /* 12-06 真实变化播报：这一场让国家/削敌/妃情动了什么，只播真实发生的。
+       不做"随机说一句国家变了"——没有变化就不说，守住不虚构。 */
+    var deltaLines = [];
+    var cb = cfg.CHANGES || {};
+    if((ch.enemyWeakened||0) > 0 && cb.enemy && cb.enemy.length)
+      deltaLines.push(pick(cb.enemy, 'echo:enemy').replace(/\{n\}/g, String(Math.round(ch.enemyWeakened))));
+    if((ch.guoJin||0) > 0 && cb.treasury && cb.treasury.length)
+      deltaLines.push(pick(cb.treasury, 'echo:treasury').replace(/\{n\}/g, String(Math.round(ch.guoJin))));
+    if((ch.favor||0) > 0 && cb.affection && cb.affection.length)
+      deltaLines.push(pick(cb.affection, 'echo:affection').replace(/\{n\}/g, String(Math.round(ch.favor))));
+    if(ch.rankUp && cb.rankUp && cb.rankUp.length)
+      deltaLines.push(pick(cb.rankUp, 'echo:rankUp'));
+    var echo = { text: text, kind: hit || key, minutes: min,
+                 changes: deltaLines, at: Date.now() };
+    st.lastEcho = echo;
+    try {
+      QZD.stateIO.pushLog('story', '收工回响 · ' + text +
+        (deltaLines.length ? '　【' + deltaLines.join('；') + '】' : ''));
+    } catch(e){}
+    return echo;
+  }
+  /* 从一组句子里避开上次取一句（复用 story 内部游标口径） */
+  function pick(bank, key){
+    if(!bank || !bank.length) return '';
+    var st = S();
+    if(!st.echoIdx || typeof st.echoIdx !== 'object' || Array.isArray(st.echoIdx)) st.echoIdx = {};
+    var prev = (typeof st.echoIdx[key] === 'number') ? st.echoIdx[key] : -1;
+    var idx = bank.length > 1 ? (prev + 1 + Math.floor(Math.random()*(bank.length-1))) % bank.length : 0;
+    if(idx === prev) idx = (idx + 1) % bank.length;
+    st.echoIdx[key] = idx;
+    return bank[idx];
+  }
+
   /* 给 UI：某妃已认领的线与章节进度、共同记忆、专属称呼 */
   function of(c){
     var st = S(), out = [];
@@ -1449,7 +1524,7 @@
 
   QZD.story = {
     roll: roll, onLaunch: onLaunch, onFocusEnd: onFocusEnd, onSummon: onSummon,
-    onEvent: onEvent,
+    onEvent: onEvent, focusEcho: focusEcho,
     /* 共忆：由陪伴行为入账，满足门槛才推章 */
     noteShared: noteShared, sharedStats: sharedStats, sharedScore: sharedScore,
     maybeAdvanceShared: maybeAdvanceShared,

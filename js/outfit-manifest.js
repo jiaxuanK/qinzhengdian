@@ -7,10 +7,10 @@ QZD.QUEEN_OUTFITS = {
       "name": "常服",
       "folder": "常服",
       "images": [
-        "enc:YXNzZXRzL2E4Zi83YjYzYjk1NGZkYjVhMzZlLmpwZw==",
-        "enc:YXNzZXRzL2E4Zi9iZTFhZWI2Y2U1MTgzMTM1LmpwZw=="
+        "enc:YXNzZXRzL2E4Zi83YWFmMzFiMWVjZjAyNWY3LmpwZw==",
+        "enc:YXNzZXRzL2E4Zi80NzA4MjViODZiNTYzZDY0LmpwZw=="
       ],
-      "cover": "enc:YXNzZXRzL2E4Zi83YjYzYjk1NGZkYjVhMzZlLmpwZw=="
+      "cover": "enc:YXNzZXRzL2E4Zi83YWFmMzFiMWVjZjAyNWY3LmpwZw=="
     }
   ]
 };

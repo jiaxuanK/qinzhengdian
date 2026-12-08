@@ -354,7 +354,9 @@
         seq: p.seq, trainCount: p.trainCount,
         /* 宗室加成只属于「名臣」身份；归宗时用原始资质还原，防反复入朝叠加 */
         baseWar: p.war, baseGov: p.gov, baseLit: p.lit,
-        growthEdu: p.growthEdu || {}
+        growthEdu: p.growthEdu || {},
+        /* 培养金返还账本跟着人走：皇子致仕领过的不能再领一次 */
+        retireRefunded: p.retireRefunded || 0
       }
     };
     state().ministers.push(m);
@@ -423,7 +425,7 @@
     return Math.round((R.COST_JIN || 800) * (QZD.study ? QZD.study.multiplier() : 1));
   }
 
-  /* 4–5 张图的目录 = 稀有妃池（2026-11-22） */
+  /* 2–4 张图的目录 = 稀有妃池（12-04 门槛调整） */
   function uncommonEntries(){
     return (QZD.ASSETS && QZD.ASSETS.uncommon) || [];
   }
@@ -566,9 +568,19 @@
     var rarity = rollRarity();
     var bloodTier = rarity;   /* 血脉概率按「原始」档位，立绘降级不改血脉 */
 
+    /* 正宫名字不能被抽成秀女：本机图包里若有个分组叫「皇后」（或备注成皇后），
+       稀世/稀有档直接用 entry.name，会绕过 usedNames 抽出一个「皇后」候选。
+       这里统一按保留名过滤（皇后正式名 + 头衔），和普通档的 usedNames 一致。 */
+    var Q = QZD.config.QUEEN || {};
+    var reserved = {};
+    [Q.NAME, Q.TITLE, '皇后'].forEach(function(n){ if(n) reserved[n] = true; });
+    function allowed(e){ return e && !reserved[e.name]; }
+
     /* 绝色：优先取稀世立绘；已抽尽则降级为稀有（血仍按绝色 90%） */
     if(rarity === 'rare'){
-      var pool = rareRemaining().filter(function(r){ return !usedRare || !usedRare[r.folder]; });
+      var pool = rareRemaining().filter(function(r){
+        return allowed(r) && (!usedRare || !usedRare[r.folder]);
+      });
       if(pool.length){
         var entry = pick(pool);
         if(usedRare) usedRare[entry.folder] = true;
@@ -577,9 +589,9 @@
       rarity = 'uncommon';
     }
 
-    /* 稀有档：优先用 4–5 图目录，池空才退回普通随机秀女 */
+    /* 稀有档：优先用 2–4 图目录，池空才退回普通随机秀女 */
     if(rarity === 'uncommon'){
-      var uPool = uncommonRemaining(usedRare);
+      var uPool = uncommonRemaining(usedRare).filter(allowed);
       if(uPool.length){
         var uEntry = pick(uPool);
         if(usedRare) usedRare[uEntry.folder] = true;
@@ -593,8 +605,14 @@
     c.yan = randInt(lo, hi);
     c.ti  = randInt(lo, hi);
     c.cai = randInt(lo, hi);
-    c.img = pickPortrait(usedImg);
-    if(c.img) usedImg[c.img] = true;
+    /* 抽到「同一文件夹多张图」的那类，整套姿态一起给她（可点立绘切换） */
+    var got = pickPoolPose(usedImg);
+    c.img = got.img;
+    c.poses = got.poses;
+    /* 抽到的是组里第几张，当前姿态就停在第几张（不然点开是另一张脸） */
+    c.poseIndex = (got.poses && got.img) ? Math.max(0, got.poses.indexOf(got.img)) : 0;
+    if(got.key) c.rareKey = got.key;
+    (got.poses || []).forEach(function(p){ usedImg[p] = true; });
     return { rarity: rarity, consort: c };
   }
 
@@ -607,7 +625,7 @@
       img: src.img || null,
       video: src.video || null,
       poses: src.poses || null,
-      poseIndex: 0,
+      poseIndex: src.poseIndex || 0,
       rare: !!src.rare,
       rareKey: src.rareKey || null,
       tier: src.tier || (src.rare ? 'rare' : null),
@@ -634,7 +652,9 @@
     if((state().resources.jinQian || 0) + 1e-9 < cost){
       return { ok: false, error: '金钱不足（需 ' + cost + '）' };
     }
-    QZD.resources.remove({ jinQian: cost });
+    /* 12-06 手动消费保护：选秀只用余量（统一走 spendManual） */
+    var paid = QZD.resources.spendManual({ jinQian: cost });
+    if(!paid.ok) return { ok:false, error:paid.error };
 
     var used = usedNames(), usedImg = {}, usedRare = {}, out = [];
     for(var k = 0; k < count; k++){
@@ -742,20 +762,112 @@
 
   /* 妃嫔立绘素材池分配：优先取池中未被在屏妃嫔 / 待选秀女使用的图（不撞图）；
      池耗尽则允许复用。exclude 用于同一批选秀内互相排除。无图则返回 null。 */
-  function pickPortrait(exclude){
+  /* 单张图的目录不进稀有/绝色池；2 张起已进 uncommon，自带 poses 可直接点立绘切换。
+     groups 是老图包 / 本机导入的兼容通道：抽到组内图仍把整套姿态绑给她，
+     复用名册现成的多姿态通道，不需要新 UI。 */
+  function poseGroups(){
+    return (QZD.ASSETS && QZD.ASSETS.groups) || {};
+  }
+  function posesOfImg(img){
+    if(!img) return null;
+    var G = poseGroups();
+    for(var k in G){
+      if(G[k] && G[k].length > 1 && G[k].indexOf(img) >= 0) return { key:k, poses:G[k].slice() };
+    }
+    return null;
+  }
+
+  /* 分档门槛改过之后，把老档里「图不够却还挂着绝色身份」的妃子按新清单降级。
+     只认 rareKey 命中的条目：rare 里保持绝色；uncommon 里降为稀有；
+     groups（单图 / 老图包）里降为普通妃。清单里找不到就不动，避免误伤玩家删图前的档。
+     三维、血脉、天赋一律不回收 —— 只改身份/概率/展示，不破坏已有存档的养成。 */
+  function repairTierFlags(){
+    var A = QZD.ASSETS || {};
+    var rareKeys = {}, uncKeys = {}, groupKeys = {};
+    (A.rare || []).forEach(function(e){ if(e && e.folder) rareKeys[e.folder] = true; });
+    (A.uncommon || []).forEach(function(e){ if(e && e.folder) uncKeys[e.folder] = true; });
+    Object.keys(A.groups || {}).forEach(function(k){ groupKeys[k] = true; });
+    var fixed = 0;
+    consorts().forEach(function(c){
+      if(!c || c.isQueen || !c.rareKey) return;
+      var key = c.rareKey, want = '';
+      if(rareKeys[key]) want = 'rare';
+      else if(uncKeys[key]) want = 'uncommon';
+      else if(groupKeys[key]) want = 'common';
+      if(!want) return;
+      var isRare = !!c.rare || c.tier === 'rare';
+      if(want === 'rare'){
+        if(!isRare || c.tier !== 'rare'){ c.rare = true; c.tier = 'rare'; fixed++; }
+      }else if(want === 'uncommon'){
+        if(isRare || c.tier !== 'uncommon'){ c.rare = false; c.tier = 'uncommon'; fixed++; }
+      }else if(isRare || c.tier){
+        c.rare = false; c.tier = null; fixed++;
+      }
+    });
+    return fixed;
+  }
+
+  /* 图库改过之后，把「同一文件夹多张图」的妃子重新绑回整套姿态。
+     老档里的普通妃子只分到一张图，文件夹里第二、三张一直白白闲着。
+     一个文件夹只归一位妃子（claimed），避免两位娘娘共用同一套图。 */
+  function rebindPoses(){
+    var G = poseGroups();
+    var keys = Object.keys(G);
+    var tierFixed = repairTierFlags();
+    if(!keys.length) return { changed:tierFixed, tierFixed:tierFixed };
+    var claimed = {};
+    var changed = 0;
+    consorts().forEach(function(c){
+      if(!c || c.isQueen) return;
+      var key = '';
+      if(c.rareKey && G[c.rareKey] && G[c.rareKey].length > 1 && !claimed[c.rareKey]){
+        key = c.rareKey;
+      }
+      if(!key && c.img){
+        for(var i = 0; i < keys.length; i++){
+          if(!claimed[keys[i]] && G[keys[i]].indexOf(c.img) >= 0){ key = keys[i]; break; }
+        }
+      }
+      if(!key) return;
+      var poses = G[key].slice();
+      claimed[key] = true;
+      var idx = c.img ? poses.indexOf(c.img) : -1;
+      if(idx < 0) idx = 0;
+      var same = Array.isArray(c.poses) && c.poses.length === poses.length &&
+                 c.poses.every(function(p, i){ return p === poses[i]; });
+      if(same && (c.poseIndex || 0) === idx && c.img === poses[idx]) return;
+      c.poses = poses;
+      c.poseIndex = idx;
+      c.img = poses[idx];
+      if(!c.rareKey) c.rareKey = key;
+      changed++;
+    });
+    return { changed: changed + tierFixed, tierFixed: tierFixed };
+  }
+
+  function pickPoolPose(exclude){
     /* 优先用自动清单（scripts/gen_manifest.js 扫 assets/images 生成），
        未生成时退回 config.PORTRAIT_POOL 手写清单 */
     var pool = (QZD.ASSETS && QZD.ASSETS.pool && QZD.ASSETS.pool.length)
       ? QZD.ASSETS.pool
       : (QZD.config.PORTRAIT_POOL || []);
-    if(!pool.length) return null;
+    if(!pool.length) return { img:null, poses:null, key:'' };
     var used = {};
     consorts().forEach(function(c){ if(c.img) used[c.img] = true; });
     xuanxiu().candidates.forEach(function(c){ if(c.img) used[c.img] = true; });
     if(exclude) Object.keys(exclude).forEach(function(k){ used[k] = true; });
     var avail = pool.filter(function(p){ return !used[p]; });
-    var src = avail.length ? avail : pool;
-    return src[Math.floor(Math.random() * src.length)];
+    /* 一个文件夹只归一位妃子：整组都没人用过才优先挑 */
+    var free = avail.filter(function(p){
+      var g = posesOfImg(p);
+      if(!g) return true;
+      return g.poses.every(function(x){ return !used[x]; });
+    });
+    var src = free.length ? free : (avail.length ? avail : pool);
+    var img = src[Math.floor(Math.random() * src.length)];
+    var g2 = posesOfImg(img);
+    if(g2) return { img: img, poses: g2.poses, key: g2.key };
+    return { img: img, poses: [img], key: '' };
   }
 
   function usedNames(){
@@ -801,7 +913,7 @@
      S2 扩展 summon(id, modeId)：不传 modeId 时与原逻辑【完全一致】
      （侍寝 / 受孕判定 / 有孕禁召 / 喜爱宠爱增量 / 喜讯起居注一条不删）；
      传入相处方式时改为「相处」：各给不同增量、不判受孕，且都是剧情触发入口。 */
-  function summon(id, modeId){
+  function summon(id, modeId, opts){
     var c = findById(consorts(), id);
     if(!c) return { ok: false, error: '妃嫔不在后宫' };
 
@@ -846,6 +958,12 @@
     /* 12-02 九尾天赋：入账时写起居注，来源可见 */
     var tb = QZD.bloodTalent ? QZD.bloodTalent.summonDoteBonus(c) : 0;
     doteGain += tb;
+    /* 12-03 相处一句：回应带来的额外亲近（每日首次偏好加成），同样受上限约束 */
+    var ex = (opts && opts.exchange) || null;
+    if(ex){
+      favorGain += Math.max(0, Number(ex.favor) || 0);
+      doteGain += Math.max(0, Number(ex.dote) || 0);
+    }
     if(tb > 0 && QZD.bloodTalent.announce) QZD.bloodTalent.announce('九尾之惠 · ' + c.name + ' 宠爱 +' + tb);
     c.favor = Math.max(0, Math.min(favorMaxOf(c), (c.favor || 0) + favorGain));
     c.dote = Math.max(0, Math.min(doteMaxOf(c), (c.dote || 0) + doteGain));
@@ -854,11 +972,14 @@
     var pregnant = false;
     if(isSleep) pregnant = Math.random() < rate;   /* 受孕只在侍寝判定 */
     var dlg = buildDialogue(c, pregnant);
-    if(mode && !isSleep && mode.line) dlg.text = mode.line + ' ' + dlg.text;
+    /* 相处一句：她刚回应过，就不再叠通用台词；场景开场仍由 presentMode 补 */
+    if(ex && ex.text) dlg.text = ex.text;
+    else if(mode && !isSleep && mode.line) dlg.text = mode.line + ' ' + dlg.text;
     dlg.modeId = mode ? mode.id : 'sleep';
     dlg.modeName = modeName;
     dlg.scene = sceneTag;
     dlg.isSleep = isSleep;
+    dlg.exchange = ex || null;
 
     if(pregnant){
       var now = Date.now();
@@ -882,7 +1003,8 @@
     return { ok: true, success: pregnant, rate: rate, consort: c, dialogue: dlg,
              dueAt: c.pregnant ? c.pregnant.dueAt : null,
              modeId: dlg.modeId, modeName: modeName, scene: sceneTag,
-             isSleep: isSleep, favorGain: favorGain, doteGain: doteGain };
+             isSleep: isSleep, favorGain: favorGain, doteGain: doteGain,
+             exchange: ex || null, skipModeLine: !!(ex && ex.text) };
   }
 
   /* 孕期阶段：早(0–1/3) 引导文采 lit、中(1/3–2/3) 引导理政 gov、晚(2/3–1) 引导用兵 war */
@@ -1107,6 +1229,9 @@
     recruitRare: recruitRare,
     gacha: gacha,
     gachaCost: gachaCost,
+    rebindPoses: rebindPoses,
+    repairTierFlags: repairTierFlags,
+    posesOfImg: posesOfImg,
     commitConsorts: commitConsorts,
     /* 供回归测试精确验证「候选→正式」血脉透传与稀世概率 */
     finalizeConsort: finalizeConsort,

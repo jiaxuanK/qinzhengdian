@@ -108,13 +108,9 @@
         if(ev.claimed && ev.claimed.length){
           QZD.ui.toast('任务已赏：' + ev.claimed.map(function(p){ return p.name; }).join('、'));
         }
+        /* 12-07：办结联动（国势回补/嫌烦清零/帝王线/提示音）已统一移到 memorials.finish()
+           唯一入口；这里只保留 toast，且 finishedMemorial 实际从未置 true（历史死标记）。 */
         if(ev.finishedMemorial && ev.memorial){
-          if(QZD.ui && QZD.ui.beat && QZD.ui.beat.cue) QZD.ui.beat.cue('memorial');
-          /* F1：办结奏折回补国势安定度 */
-          if(QZD.dynasty) QZD.dynasty.onMemorialDone();
-          /* 御极纪：奏折办结是帝王线入口（专注中不弹，由 announce 的 quiet 门控） */
-          if(QZD.emperorStory)
-            QZD.emperorStory.onEvent('memorial', { memorialId: ev.memorial.id });
           QZD.ui.toast('奏折「' + ev.memorial.title + '」已办结');
         }
       }else if(ev.type === 'birth'){
@@ -167,9 +163,17 @@
         if(live) QZD.ui.refreshLive();
       }
 
+      /* 12-03 知音提醒：每 5 秒判一次是否该轻轻催一折（内部再判专注/弹窗/当前页） */
+      if(QZD.nudge && QZD.nudge.tick) QZD.nudge.tick();
+
+      /* 12-07 妃子提醒：「稍后再看」到期补弹一次（内部判专注/弹窗/后台） */
+      if(QZD.ui && QZD.ui.reminders && QZD.ui.reminders.checkPopup) QZD.ui.reminders.checkPopup();
+
       if(now - this.lastSaveAt >= QZD.config.SAVE_INTERVAL_MS){
         this.lastSaveAt = now;
-        QZD.stateIO.save();
+        /* 12-07：无变化不写盘，省掉空闲时每 5 秒的 localStorage + IDB + Cache 三重写 */
+        if(QZD.stateIO.saveIfChanged) QZD.stateIO.saveIfChanged();
+        else QZD.stateIO.save();
       }
     }
   };

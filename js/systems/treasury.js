@@ -13,7 +13,8 @@
     return QZD.state.items;
   }
 
-  function list(){ return CFG.ITEMS || []; }
+  /* 12-06：list 含特殊物品（还魂丹），供 itemById/buy 用；珍宝阁12格地图仍只读 CFG.ITEMS */
+  function list(){ return (CFG.ITEMS || []).concat(CFG.SPECIAL || []); }
 
   function itemById(id){
     var arr = list();
@@ -142,7 +143,9 @@
     var money = QZD.state.resources.jinQian || 0;
     if(money + 1e-9 < price) return { ok: false, error: '金钱不足（需 ' + price + '）' };
 
-    QZD.resources.remove({ jinQian: price });
+    /* 12-06 手动消费保护：留足明日自动政务的钱 */
+    var paid = QZD.resources.spendManual({ jinQian: price });
+    if(!paid.ok) return { ok:false, error:paid.error };
     var m = inv();
     m[id] = (m[id] || 0) + 1;
     QZD.stateIO.pushLog('treasury', '购得「' + item.name + '」 · 耗金钱 ' + price);
@@ -171,6 +174,42 @@
     return { ok: true, item: item, delta: r.delta, value: r.value, target: targetName(item, targetId) };
   }
 
+  /* 12-06 M7 还魂丹：只对忠烈祠殒身名臣用——折半属性复起回朝，每人只可复活一次。
+     不走 apply()（那是加属性的）；消耗库存 + 从 hall 移除 + push 回 ministers。 */
+  function revive(hallId){
+    if(!QZD.ministers || !QZD.ministers.list) return { ok:false, error:'名臣系统未就绪' };
+    var hall = (QZD.state && QZD.state.hall) || [];
+    var idx = -1;
+    for(var i=0;i<hall.length;i++) if(hall[i].id === hallId){ idx = i; break; }
+    if(idx < 0) return { ok:false, error:'忠烈祠中无此人' };
+    var h = hall[idx];
+    if(h.revived) return { ok:false, error:'此人已经复活过，不可再复起' };
+    var m = inv();
+    if((m.huansheng_dan || 0) < 1) return { ok:false, error:'还魂丹已用尽' };
+    var F = (QZD.config.MINISTER && QZD.config.MINISTER.FALL) || {};
+    var ratio = F.REVIVE_RATIO || 0.5;
+    /* 属性折半：hall 里存的是信阶/出身，三维在 legacy 里只有皇子折半值——
+       用 legacy*2 还原近似原三维（皇子），科举则按入朝基准 60 折半；取下限防0。 */
+    var base = (h.fromPrince && h.legacy) ? Math.round(h.legacy / (F.LEGACY_RATIO || 0.5)) : 60;
+    var revived = {
+      id: h.id, name: h.name,
+      war: Math.max(10, Math.round(base * ratio)),
+      gov: Math.max(10, Math.round(base * ratio)),
+      lit: Math.max(1, Math.round((base / 2) * ratio)),
+      trust: Math.round(h.trust || 0), trustDay:'', trustToday:0, deathUsed:0,
+      tourLeft: (QZD.config.MINISTER && QZD.config.MINISTER.TOUR_LIMIT) || 8,
+      fielded:false, createdAt:Date.now(),
+      origin: h.origin || 'exam', fromPrince: !!h.fromPrince, revived: true
+    };
+    m.huansheng_dan -= 1;
+    if(m.huansheng_dan <= 0) delete m.huansheng_dan;
+    hall.splice(idx, 1);
+    QZD.ministers.list().push(revived);
+    QZD.stateIO.pushLog('treasury', '还魂丹 · ' + h.name + ' 复起回朝（属性折半，trust ' + revived.trust + '）');
+    QZD.stateIO.save();
+    return { ok:true, minister:revived, name:h.name };
+  }
+
   QZD.treasury = {
     list: list,
     itemById: itemById,
@@ -181,6 +220,7 @@
     receiversOf: receiversOf,
     itemsFor: itemsFor,
     buy: buy,
-    use: use
+    use: use,
+    revive: revive
   };
 })();

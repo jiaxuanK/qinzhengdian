@@ -25,8 +25,27 @@
     return POMO.isActive() && POMO.boundId() === m.id;
   }
 
+  /* 12-03 版本投入条：取代只看小目标的进度条。
+     显示 第几版 · 已投入分钟 · 跨几天；封稿的版标记「已封」。 */
+  function versionStr(m){
+    if(!QZD.versions || !QZD.versions.investOf) return '';
+    var v = QZD.versions.investOf(m);
+    return '<div class="mv-invest' + (v.sealed ? ' sealed' : '') + '">' +
+      '<span class="mv-v">第 ' + v.version + ' 版' + (v.sealed ? ' · 已封稿' : '') + '</span>' +
+      '<span class="mv-m">投入 ' + v.minutes + ' 分' + (v.sessions ? ' / ' + v.sessions + ' 次' : '') + '</span>' +
+      '<span class="mv-d">跨 ' + v.days + ' 天</span>' +
+    '</div>';
+  }
+
   function cardActions(m){
-    if(m.status === 'banjie') return '<span class="badge ok">已办结</span>';
+    if(m.status === 'banjie'){
+      /* 12-03 版本化：办结=封稿，可查看版本链、带理由开下一版 */
+      var vBtn = (QZD.versions && QZD.versions.chainOf && QZD.versions.chainOf(m.id).length > 1)
+        ? '<button class="btn ghost sm" data-mem-versions="' + m.id + '">版本链</button>' : '';
+      var nextBtn = (QZD.versions && QZD.versions.nextVersion)
+        ? '<button class="btn ghost sm" data-mem-next="' + m.id + '">开下一版</button>' : '';
+      return '<span class="badge ok">已封稿</span>' + vBtn + nextBtn;
+    }
 
     if(boundNow(m)){
       return '<button class="btn ghost" disabled>专注中…</button>';
@@ -205,7 +224,7 @@
         '</div>' +
         '<div class="mem-actions">' + ops + '</div>' +
       '</div>' +
-      '<div class="mini-bar' + (p.pct >= 100 ? ' ok' : ' hot') + '" style="margin:4px 0"><i style="width:' + p.pct + '%"></i><span>' + p.pct + '%</span></div>' +
+      versionStr(m) +
       '<div class="chip-row" style="margin:4px 0">' +
         '<span class="chip sm status-' + m.status + '">' + M.statusName(m.status) + '</span>' +
         subjChips + ddl +
@@ -283,7 +302,7 @@
         '<span class="badge status-' + m.status + ' sm">' + M.statusName(m.status) + '</span>' +
       '</div>' +
       kbIdeaBlock +
-      (p.total ? '<div class="bar sm" style="margin:6px 0"><i style="width:' + p.pct + '%"></i></div>' : '') +
+      versionStr(m) +
       (subs || '') + addRow +
       '<div class="kb-foot"><span class="card-note">' + qn + (p.total ? ' · 小目标 ' + p.done + '/' + p.total : '') + '</span>' +
         cardActions(m).replace(/class="btn ([^"]+)"/g, 'class="btn $1 sm"') + '</div>' +
@@ -578,10 +597,16 @@
     }).join('');
 
     var body;
-    if(!list.length){
+    var sealedAll = memView === 'board'
+      ? (QZD.state.memorials || []).filter(function(m){
+          return !filter || filter === 'all' || m.tag === filter;
+        }) : list;
+    if(!sealedAll.length){
       body = '<div class="empty">御案空空，尚无奏折<span class="card-note">点右上角「新建奏折」落案</span></div>';
     }else if(memView === 'board'){
-      body = boardPanel(list);
+      /* 12-03 看板要显示已封稿折——版本链的「开下一版」入口在那儿；
+         sealedAll 含办结折，list（M.active）排除了。 */
+      body = boardPanel(sealedAll);
     }else if(memView === 'quad'){
       body = quadPanel(list);
     }else{
@@ -595,6 +620,7 @@
       '<div class="card-head"><span class="card-title">御案奏折</span>' +
         '<button class="btn primary" data-mem="new">+ 新建奏折</button></div>' +
       '<p class="card-note">拆出小目标后点「专注」计时，奖励按专注分钟结算（放弃折半）。</p>' +
+      ((QZD.quote && QZD.quote.html) ? QZD.quote.html('START', { key:'memorials' }) : '') +
       '<div class="chip-row" style="margin:10px 0 8px">' + chipHtml + '</div>' +
       '<div style="margin-bottom:12px">' + viewBar() + '</div>' +
       body +
@@ -609,6 +635,50 @@
 
   /* 奏折页已并入「今日勤政」，这里只提供可嵌入区块 + 全局事件委托 */
   document.addEventListener('click', function(e){
+      /* 12-03 版本化：开下一版 / 看版本链 */
+      var nx = e.target.closest && e.target.closest('[data-mem-next]');
+      if(nx && QZD.versions){
+        var nid = nx.getAttribute('data-mem-next');
+        var nm = QZD.versions.find(nid);
+        UI.modal({
+          title: '开下一版 · ' + UI.fmt.escape(nm ? nm.title : ''),
+          body: '<p class="card-note">旧版已封稿、只读。开新版要先写清楚<strong>为什么要改</strong>——写不出来的改动，本来就不该做。</p>' +
+            '<div class="field"><label>改版理由（至少 4 字）</label>' +
+            '<textarea id="mv-reason" rows="3" maxlength="120" ' +
+            'placeholder="如：老师反馈绪论顺序需调整 / 补做对照组实验"></textarea></div>',
+          ok: true, okText: '开第 ' + ((nm && (nm.version||1) + 1) || 2) + ' 版', cancelText: '再想想',
+          onOk: function(){
+            var el = document.getElementById('mv-reason');
+            var r = QZD.versions.nextVersion(nid, el ? el.value : '');
+            if(!r.ok){ UI.toast(r.error); return false; }
+            UI.toast('已开第 ' + r.memorial.version + ' 版 · 旧版已封存');
+            UI.onStateChanged();
+          }
+        });
+        return;
+      }
+      var vc = e.target.closest && e.target.closest('[data-mem-versions]');
+      if(vc && QZD.versions){
+        var chain = QZD.versions.chainOf(vc.getAttribute('data-mem-versions'));
+        var rows = chain.map(function(v){
+          var vs = (v.versions || []);
+          var last = vs[vs.length - 1];
+          return '<div class="mv-row"><b>第 ' + (v.version || 1) + ' 版</b>' +
+            '<span class="card-note">' + (last
+              ? '起 ' + new Date(last.startAt).toLocaleString() + ' → 封 ' + new Date(last.sealedAt).toLocaleString() +
+                ' · ' + last.minutes + ' 分 · ' + UI.fmt.escape(last.result)
+              : '尚未封稿') + '</span>' +
+            (v.versionReason ? '<span class="card-note">改版理由：' + UI.fmt.escape(v.versionReason) + '</span>' : '') +
+          '</div>';
+        }).join('');
+        UI.modal({
+          title: '版本链 · 共 ' + chain.length + ' 版',
+          body: '<div class="mv-chain">' + rows + '</div>',
+          ok: false, cancelText: '关闭'
+        });
+        return;
+      }
+
       var chip = e.target.closest('[data-mem-filter]');
       if(chip){
         filter = chip.getAttribute('data-mem-filter');
@@ -822,12 +892,23 @@
         var pp = mf ? M.progress(mf) : { total: 0, done: 0 };
         var warn = (pp.total && pp.done < pp.total)
           ? '<p class="card-note">还有 ' + (pp.total - pp.done) + ' 个小目标未完成，仍要办结吗？</p>' : '';
-        UI.confirm('<p>办结「' + (mf ? UI.fmt.escape(mf.title) : '') + '」？</p>' + warn, function(){
-          var r = M.finish(id);
-          if(!r.ok) UI.toast(r.error);
-          else UI.toast('奏折已办结');
-          UI.onStateChanged();
-        }, { okText: '办结' });
+        /* 12-03 封稿：办结即封稿，留一句成果（版本链会记时间） */
+        UI.modal({
+          title: '封稿 · ' + UI.fmt.escape(mf ? mf.title : ''),
+          body: ((QZD.soul && QZD.soul.lineFor)
+            ? '<p class="soul-say">' + UI.fmt.escape(QZD.soul.lineFor('seal', QZD.soul.speaker())) + '</p>' : '') +
+            (warn || '<p class="card-note">办结即封稿，旧版将只读；以后要改须开下一版并写明理由。</p>') +
+            '<div class="field"><label>这一版的成果（一句话，可跳过）</label>' +
+            '<input id="mv-result" maxlength="80" placeholder="如：完成绪论初稿，确立光谱重建主线"></div>',
+          ok: true, okText: '封稿办结', cancelText: '再想想',
+          onOk: function(){
+            var el = document.getElementById('mv-result');
+            var r = M.finish(id, el ? el.value : '');
+            if(!r.ok){ UI.toast(r.error); return false; }
+            UI.toast('已封稿 · ' + (mf && mf.version ? '第 ' + mf.version + ' 版' : '此折') + '归档');
+            UI.onStateChanged();
+          }
+        });
         return;
       }
 

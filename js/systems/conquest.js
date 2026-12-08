@@ -13,9 +13,26 @@
     return QZD.state.territories;
   }
 
+  /* 12-06 代际分卷：当前卷（默认1）；所有城池 = 卷1 CITIES + v2/v3 */
+  function currentVolume(){
+    var v = (state() && (state().currentVolume || (state().regime && state().regime.currentVolume))) || 1;
+    return Math.max(1, Math.min(C.VOLUMES ? C.VOLUMES.MAX : 1, Math.round(v)));
+  }
+  function allCities(){
+    var out = (C.CITIES || []).slice();
+    var V = C.VOLUMES || {};
+    if(V.v2) out = out.concat(V.v2);
+    if(V.v3) out = out.concat(V.v3);
+    return out;
+  }
+  function citiesOfVolume(v){
+    var V = C.VOLUMES || {};
+    return (v === 1) ? (C.CITIES || []).slice() : ((V['v'+v] || []).slice());
+  }
   function cityById(id){
-    for(var i = 0; i < C.CITIES.length; i++){
-      if(C.CITIES[i].id === id) return C.CITIES[i];
+    var all = allCities();
+    for(var i = 0; i < all.length; i++){
+      if(all[i].id === id) return all[i];
     }
     return null;
   }
@@ -144,10 +161,69 @@
 
     /* 下一座未克城池（按表中顺序） */
     nextTarget: function(){
-      for(var i = 0; i < C.CITIES.length; i++){
-        if(!territoryOf(C.CITIES[i].id)) return C.CITIES[i];
+      /* 12-06 分卷：只把"当前卷"未克城当攻城目标；旧卷城留版图纳贡但不再打 */
+      var list = citiesOfVolume(currentVolume());
+      for(var i = 0; i < list.length; i++){
+        if(!territoryOf(list[i].id)) return list[i];
       }
       return null;
+    },
+    /* 12-06 分卷查询（供地图/测试用） */
+    currentVolume: currentVolume,
+    citiesOfVolume: citiesOfVolume,
+    allCities: allCities,
+
+    /* 12-06 三役攻坚：收工时对普通城自动推进一役，满3役走 march('steady') 真正打下。
+       坚城（defense≥HARD_DEFENSE）不自动——须手动出征上名臣，保住消耗闭环。
+       国力不够不推进（不预支/不赤字）；返回 {ok, city, stage, captured, reason}。 */
+    advanceSiege: function(minutes){
+      var S = C.SIEGE || {};
+      if(S.ENABLED === false) return { ok:false, reason:'三役未开启' };
+      var min = Math.max(0, Number(minutes) || 0);
+      var st = state();
+      /* 累计分钟制：每满 MIN_PER_STAGE(180) 分推一役，不满累计留到下次——短场不浪费。
+         一场长专注可推多役；国力不够/坚城仍不推进。 */
+      var need = S.MIN_PER_STAGE || 180;
+      st.siegeMin = Math.max(0, Number(st.siegeMin) || 0) + min;
+      var steps = Math.floor(st.siegeMin / need);
+      if(steps <= 0) return { ok:false, reason:'攻坚分钟未满', waiting:need - st.siegeMin };
+      var stages = [], captured = null;
+      for(var k = 0; k < steps; k++){
+        var city = this.nextTarget();
+        if(!city){ st.siegeMin = 0; break; }
+        if((city.defense || 0) >= (S.HARD_DEFENSE || 500)){
+          /* 遇到坚城停住：分钟退还，等手动打完再继续 */
+          st.siegeMin = Math.max(0, st.siegeMin - need * (steps - k));
+          return { ok:false, reason:'坚城须御驾亲征', city:city, hard:true, stages:stages };
+        }
+        if(!st.siege || typeof st.siege !== 'object' || Array.isArray(st.siege)) st.siege = {};
+        var stage = Math.max(0, Math.min(2, Number(st.siege[city.id]) || 0)) + 1;
+        st.siegeMin -= need;
+        if(stage >= 3){
+          var cost = Math.ceil((QZD.formulas.marchCost ? QZD.formulas.marchCost(city) : (city.defense||0) * C.COST_RATIO));
+          if((st.resources.guoJin || 0) + 1e-9 < cost){
+            /* 国力不足：这一役不推进，分钟退还 */
+            st.siegeMin += need;
+            return { ok:false, reason:'国力不足，暂按兵不动', city:city, stage:2, cost:cost, stages:stages };
+          }
+          var r = this.march(city.id, S.FINAL_STRATEGY || 'steady');
+          if(!r.ok){ st.siegeMin += need; return { ok:false, reason:r.error, city:city, stage:2, stages:stages }; }
+          delete st.siege[city.id];
+          stages.push({ city:city, stage:3, captured:true, march:r });
+          captured = city;
+        }else{
+          st.siege[city.id] = stage;
+          stages.push({ city:city, stage:stage, captured:false });
+        }
+      }
+      if(QZD.stateIO && QZD.stateIO.save) QZD.stateIO.save();
+      return { ok:true, stages:stages, captured:!!captured, stage:stages.length?stages[stages.length-1].stage:0,
+               city:stages.length?stages[stages.length-1].city:null, siegeMin:st.siegeMin };
+    },
+
+    siegeStage: function(cityId){
+      var st = state();
+      return (st.siege && typeof st.siege[cityId] === 'number') ? st.siege[cityId] : 0;
     },
 
     /* 出征可行性：给人看的拒绝理由（按策略算门槛与军费） */
@@ -171,6 +247,12 @@
       var city = cityById(id);
       if(!city) return { ok: false, error: '城池不存在' };
       if(territoryOf(id)) return { ok: false, error: '该城已归版图' };
+      /* 12-06 M6：坚城须≥1名归心/死节上阵名臣攻坚（堵住"不上名臣更好"的死结） */
+      var SG = C.SIEGE || {};
+      if((city.defense || 0) >= (SG.HARD_DEFENSE || 500)){
+        if(!QZD.ministers || !QZD.ministers.canAssaultHard || !QZD.ministers.canAssaultHard())
+          return { ok:false, error:'坚城须至少一名归心/死节名臣上阵' };
+      }
 
       var S = strategyById(strategyId);
       var power = QZD.formulas.combatPower();

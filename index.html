@@ -22,7 +22,7 @@
 <!-- 按序加载全部脚本：file:// 下禁用 ES Module（CORS 拦截），全部走全局 QZD 命名空间 -->
 <link rel="stylesheet" href="css/base.css?v=3625074484">
 <link rel="stylesheet" href="css/layout.css?v=3778170031">
-<link rel="stylesheet" href="css/pages.css?v=2658326857">
+<link rel="stylesheet" href="css/pages.css?v=896117082">
 <link rel="stylesheet" href="css/scenes.css?v=3472691102">
 </head>
 <body>
@@ -39,6 +39,7 @@
     <header class="topbar">
       <h2 id="page-title">帝王总览</h2>
       <div class="dims" id="dims"></div>
+      <button type="button" class="rm-badge" id="rm-badge" title="今日提醒 · 点开查看" aria-label="今日提醒"></button>
     </header>
     <div class="banner" id="storage-warn">
       <b>本次进度不会保存</b>：当前环境禁用了网站存储，刷新后会重置。建议换用系统浏览器打开。
@@ -52,43 +53,44 @@
 <div id="modal-root"></div>
 <div id="toast-root"></div>
 
-<script defer src="js/config.js?v=710079914"></script>
+<script defer src="js/config.js?v=4234138770"></script>
 <script defer src="js/name-map.js?v=3575429536"></script>
 <script defer src="js/asset-names.js?v=3407710975"></script>
-<script defer src="js/assets-manifest.js?v=742498192"></script>
-<script defer src="js/outfit-manifest.js?v=2954336184"></script>
-<script defer src="js/formulas.js?v=1687236428"></script>
-<script defer src="js/state.js?v=2587694294"></script>
+<script defer src="js/assets-manifest.js?v=3816498481"></script>
+<script defer src="js/outfit-manifest.js?v=1935363722"></script>
+<script defer src="js/formulas.js?v=3570397116"></script>
+<script defer src="js/state.js?v=1618254055"></script>
+<script defer src="js/systems/quote.js?v=1351700062"></script>
 <script defer src="js/systems/blood_talent.js?v=3463731962"></script>
 <script defer src="js/systems/blood_codex.js?v=4161469153"></script>
-<script defer src="js/systems/resources.js?v=3429893792"></script>
+<script defer src="js/systems/resources.js?v=2120116514"></script>
 <script defer src="js/systems/privy.js?v=4269564061"></script>
 <script defer src="js/systems/life.js?v=2001954330"></script>
 <script defer src="js/systems/joint_practice.js?v=3525425890"></script>
-<script defer src="js/systems/story.js?v=1535618479"></script>
-<script defer src="js/systems/emperor_story.js?v=3041526021"></script>
-<script defer src="js/systems/dynasty.js?v=3558401784"></script>
-<script defer src="js/systems/regime.js?v=1230289874"></script>
+<script defer src="js/systems/story.js?v=2555568216"></script>
+<script defer src="js/systems/emperor_story.js?v=2233192006"></script>
+<script defer src="js/systems/dynasty.js?v=3353477853"></script>
+<script defer src="js/systems/regime.js?v=3552587084"></script>
 <script defer src="js/systems/titles.js?v=1904715714"></script>
 <script defer src="js/systems/gates.js?v=1846617877"></script>
 <script defer src="js/systems/directions.js?v=3902157434"></script>
 <script defer src="js/systems/achievements.js?v=709609502"></script>
 <script defer src="js/systems/morning.js?v=2196577711"></script>
-<script defer src="js/systems/study.js?v=2581533561"></script>
+<script defer src="js/systems/study.js?v=3797465211"></script>
 <script defer src="js/systems/checkin.js?v=4254522283"></script>
-<script defer src="js/systems/memorials.js?v=2734892043"></script>
-<script defer src="js/systems/conquest.js?v=2818181027"></script>
+<script defer src="js/systems/memorials.js?v=3623233949"></script>
+<script defer src="js/systems/conquest.js?v=1109922524"></script>
 <script defer src="js/systems/hegemony.js?v=2706641585"></script>
 <script defer src="js/systems/fisc.js?v=784087462"></script>
-<script defer src="js/systems/ministers.js?v=1801741710"></script>
-<script defer src="js/systems/harem.js?v=1385573649"></script>
+<script defer src="js/systems/ministers.js?v=2615257296"></script>
+<script defer src="js/systems/harem.js?v=3483618955"></script>
 <script defer src="js/systems/queen.js?v=2597332518"></script>
-<script defer src="js/systems/works.js?v=3846236851"></script>
-<script defer src="js/systems/treasury.js?v=1710385866"></script>
-<script defer src="js/systems/pomodoro.js?v=3175873445"></script>
+<script defer src="js/systems/works.js?v=2855901985"></script>
+<script defer src="js/systems/treasury.js?v=3287198053"></script>
+<script defer src="js/systems/pomodoro.js?v=2803977034"></script>
 <script defer src="js/systems/presence.js?v=900890296"></script>
 <script defer src="js/systems/rest.js?v=3833237466"></script>
-<script defer src="js/systems/weekly.js?v=2868211377"></script>
+<script defer src="js/systems/weekly.js?v=2437915903"></script>
 <script defer src="js/systems/plan.js?v=1437745971"></script>
 <script defer src="js/systems/meetings.js?v=844632071"></script>
 <script defer src="js/systems/reading.js?v=1692399933"></script>
@@ -101,34 +103,44 @@
 <script defer src="js/systems/quicklinks.js?v=1158305819"></script>
 <script defer src="js/systems/mindmap.js?v=1221370876"></script>
 <script defer src="js/systems/notemap.js?v=3369463247"></script>
-<script defer src="js/systems/userpics.js?v=2315824297"></script>
+<script defer src="js/systems/reminders.js?v=179122043"></script>
+<script defer src="js/systems/versions.js?v=478073370"></script>
+<script defer src="js/systems/soul.js?v=1885624509"></script>
+<script defer src="js/systems/nudge.js?v=770464862"></script>
+<script defer src="js/systems/talk.js?v=789470083"></script>
+<script defer src="js/systems/nighttalk.js?v=489854695"></script>
+<script defer src="js/systems/relation.js?v=1409850224"></script>
+<script defer src="js/ui/nighttalk.js?v=3625290032"></script>
+<script defer src="js/ui/relation.js?v=188419617"></script>
+<script defer src="js/systems/userpics.js?v=913679283"></script>
 <script defer src="js/ui/icons.js?v=3584351779"></script>
-<script defer src="js/ui/render.js?v=865795027"></script>
-<script defer src="js/ui/scenes.js?v=62719015"></script>
+<script defer src="js/ui/render.js?v=4018978907"></script>
+<script defer src="js/ui/scenes.js?v=2171663801"></script>
 <script defer src="js/ui/portrait.js?v=3205176519"></script>
 <script defer src="js/ui/live2d.js?v=2415993463"></script>
 <script defer src="js/ui/heatmap.js?v=3365778821"></script>
 <script defer src="js/ui/beat.js?v=3447140134"></script>
 <script defer src="js/ui/ambience.js?v=2475288167"></script>
 <script defer src="js/ui/realm-map.js?v=1634167311"></script>
-<script defer src="js/ui/world-map.js?v=3394676048"></script>
-<script defer src="js/ui/pomodoro.js?v=3996237885"></script>
+<script defer src="js/ui/world-map.js?v=511016932"></script>
+<script defer src="js/ui/pomodoro.js?v=3450433984"></script>
 <script defer src="js/ui/breath.js?v=1763415747"></script>
 <script defer src="js/ui/gt.js?v=2421278098"></script>
-<script defer src="js/ui/pages/overview.js?v=4171426889"></script>
-<script defer src="js/ui/pages/memorials.js?v=2044032322"></script>
-<script defer src="js/ui/pages/tasks.js?v=2008878918"></script>
+<script defer src="js/ui/pages/overview.js?v=3692089016"></script>
+<script defer src="js/ui/reminders.js?v=3135960994"></script>
+<script defer src="js/ui/pages/memorials.js?v=1683048628"></script>
+<script defer src="js/ui/pages/tasks.js?v=4066829325"></script>
 <script defer src="js/ui/pages/meetings.js?v=3240285187"></script>
 <script defer src="js/ui/pages/conquest.js?v=2029629721"></script>
 <script defer src="js/ui/pages/fiefs.js?v=4242023650"></script>
 <script defer src="js/ui/works-map.js?v=1343431418"></script>
 <script defer src="js/ui/pages/works.js?v=2070623954"></script>
-<script defer src="js/ui/treasure-view.js?v=3057272732"></script>
+<script defer src="js/ui/treasure-view.js?v=2123898730"></script>
 <script defer src="js/ui/pages/treasure.js?v=3965359083"></script>
-<script defer src="js/ui/pages/roster.js?v=701815993"></script>
+<script defer src="js/ui/pages/roster.js?v=1399274308"></script>
 <script defer src="js/ui/pages/logs.js?v=1272991759"></script>
-<script defer src="js/ui/pages/settings.js?v=4238936381"></script>
-<script defer src="js/ui/assets-refresh.js?v=423989416"></script>
+<script defer src="js/ui/pages/settings.js?v=1762595523"></script>
+<script defer src="js/ui/assets-refresh.js?v=413705461"></script>
 <script defer src="js/ui/pages/library.js?v=318454294"></script>
 <script defer src="js/ui/pages/idea.js?v=1647108222"></script>
 <script defer src="js/ui/pages/link.js?v=2106630042"></script>
@@ -139,10 +151,10 @@
 <!-- link.js 数据层保留，但 UI 层已合并到大计页面 -->
 <script defer src="js/ui/pages/archive.js?v=3040112051"></script>
 <script defer src="js/ui/hotkeys.js?v=980779377"></script>
-<script defer src="js/tick.js?v=4273800692"></script>
+<script defer src="js/tick.js?v=824822169"></script>
 <script defer src="js/gate-config.js?v=605711081"></script>
 <script defer src="js/ui/gate.js?v=3528065017"></script>
-<script defer src="js/main.js?v=1221213670"></script>
+<script defer src="js/main.js?v=534453455"></script>
 <!-- PWA：注册 Service Worker，实现「装到手机桌面 + 离线可玩」 -->
 <script>
 (function () {

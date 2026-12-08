@@ -29,7 +29,8 @@
     ],
     hall: [
       ['memorials', 45,   44, 11, 26, '御座 · 奏折'],
-      ['roster',    15,   62, 30, 32, '朝班 · 名册'],
+      ['ministers', 15,   62, 30, 32, '朝班 · 名臣'],
+      ['works',     68,   62, 24, 32, '朝班 · 营造'],
       ['conquest',  16,   12, 10, 52, '帅旗 · 征伐'],
       ['settings',  81,   14, 10, 66, '纪年碑 · 历代年表']
     ],
@@ -154,6 +155,12 @@
        再跳名册（复用 data-harem 入口的既有做法）。 */
     if(go === 'consorts'){
       if(QZD.roster && QZD.roster.openTab) QZD.roster.openTab('consorts');
+      UI.show('roster');
+      return;
+    }
+    /* 12-08 朝班左群→名臣名册：切到"名臣"子页再跳名册 */
+    if(go === 'ministers'){
+      if(QZD.roster && QZD.roster.openTab) QZD.roster.openTab('ministers');
       UI.show('roster');
       return;
     }

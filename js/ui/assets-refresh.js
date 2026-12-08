@@ -23,9 +23,9 @@
     '朝云': 'chou', '清商': 'qing'
   };
   var FALLBACK_P = ['wen', 'huo', 'qing', 'mei', 'duan', 'jue', 'min', 'chou'];
-  /* 与 scripts/gen_manifest.js 一致：1–3 图普通池，4–5 图稀有，6 图+绝色 */
-  var UNCOMMON_MIN_POSES = 4;
-  var RARE_MIN_POSES = 6;
+  /* 与 scripts/gen_manifest.js 一致：1 图普通池，2–4 图稀有，5 图+绝色 */
+  var UNCOMMON_MIN_POSES = 2;
+  var RARE_MIN_POSES = 5;
   var SPECIAL_DIR = '特殊';
   var SPECIAL_MIN_POSES = RARE_MIN_POSES;
   /* 与 scripts/gen_manifest.js 保持一致：特殊妃子专用雅名池 */
@@ -75,16 +75,25 @@
 
   var isDesktop = !!(window.QZDNative && window.QZDNative.isDesktop);
 
+  /* 清单被换掉后要通知图包模块：内建底稿换新，并把本机图包重新叠上去 */
+  function rebaseUserpics(assets, outfits){
+    if(window.QZD && window.QZD.userpics && window.QZD.userpics.rebase){
+      try{ window.QZD.userpics.rebase(assets || null, outfits || null); }catch(e){}
+    }
+  }
+
   function applyManifest(m){
     if(!m || !m.rare || !m.pool) return false;
     window.QZD = window.QZD || {};
     window.QZD.ASSETS = m;
+    rebaseUserpics(m, null);
     return true;
   }
   function applyQueenManifest(m){
     if(!m || !Array.isArray(m.outfits)) return false;
     window.QZD = window.QZD || {};
     window.QZD.QUEEN_OUTFITS = m;
+    rebaseUserpics(null, m);
     return true;
   }
 
@@ -133,7 +142,7 @@
     }
     relPaths.sort();
 
-    /* 先按图片张数分档：1–3 普通池 / 4–5 稀有 / 6+ 绝色；有视频仍走绝色。 */
+    /* 先按图片张数分档：1 普通池 / 2–4 稀有 / 5+ 绝色；有视频仍走绝色。 */
     var normalStats = Object.create(null);
     relPaths.forEach(function(p){
       var parts = p.split('/');
@@ -149,14 +158,19 @@
     });
 
     var rareFolders = Object.create(null), uncommonFolders = Object.create(null);
+    /* 单张图的文件夹：图进普通池，folder → 全部图 留作老图包兼容（2 张起已进稀有，自带 poses） */
+    var groups = Object.create(null);
     Object.keys(normalStats).forEach(function(folder){
       var s = normalStats[folder];
       if(s.vids.length || s.poses.length >= RARE_MIN_POSES) rareFolders[folder] = true;
       else if(s.poses.length >= UNCOMMON_MIN_POSES) uncommonFolders[folder] = true;
-      else pool.push.apply(pool, s.poses);
+      else {
+        pool.push.apply(pool, s.poses);
+        if(s.poses.length >= 2) groups[folder] = s.poses.slice();
+      }
     });
 
-    /* 特殊库：特殊/<子目录>/NN.jpg，沿用 6 张门槛；4–5 张降为稀有。 */
+    /* 特殊库：特殊/<子目录>/NN.jpg，沿用 5 张门槛；2–4 张降为稀有。 */
     var specialStats = Object.create(null), qualifiedSpecial = Object.create(null);
     relPaths.forEach(function(p){
       var parts = p.split('/');
@@ -173,7 +187,10 @@
       var s = specialStats[key];
       if(s.vids.length || s.poses.length >= SPECIAL_MIN_POSES) qualifiedSpecial[key] = s;
       else if(s.poses.length >= UNCOMMON_MIN_POSES) uncommonFolders[key] = true;
-      else pool.push.apply(pool, s.poses);
+      else {
+        pool.push.apply(pool, s.poses);
+        if(s.poses.length >= 2) groups[key] = s.poses.slice();
+      }
     });
 
     /* 有效目录（绝色 + 稀有）统一算雅名，保证桌面/浏览器两端一致。 */
@@ -212,7 +229,7 @@
         if(IMG_RE.test(parts[parts.length - 1])) emperor.push('assets/images/' + encodeURI(p));
         return;
       }
-      // 只有 6 图+ / 有视频的目录进绝色池；4–5 图进稀有池；其余已下放普通池
+      // 只有 5 图+ / 有视频的目录进绝色池；2–4 图进稀有池；其余已下放普通池
       if(folder === '皇后' || folder === SPECIAL_DIR || !rareFolders[folder]) return;
       var last = parts[parts.length - 1];
       var isImg = IMG_RE.test(last), isVid = VID_RE.test(last);
@@ -226,7 +243,7 @@
       else if(isVid) entry.video = 'assets/images/' + encodeURI(p);
     });
 
-    /* 4–5 图目录：稀有妃池 */
+    /* 2–4 图目录：稀有妃池 */
     Object.keys(uncommonFolders).forEach(function(key){
       var s = normalStats[key] || specialStats[key];
       if(!s || !s.poses.length) return;
@@ -256,7 +273,7 @@
     });
 
     rare = rare.filter(function(r){ return r.poses.length || r.video; });
-    return { emperor: emperor, rare: rare, uncommon: uncommon, pool: pool };
+    return { emperor: emperor, rare: rare, uncommon: uncommon, pool: pool, groups: groups };
   }
 
   function findRare(arr, folder){

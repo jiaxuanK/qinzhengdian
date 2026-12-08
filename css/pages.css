@@ -118,20 +118,21 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center;justify-conten
 .tab-icon svg{width:15px;height:15px}
 .page-tabs .tab.active .ico{color:inherit}
 
-/* ---------- M3 名臣 / 立绘 ---------- */
-.talent-list{display:flex;flex-direction:column;gap:10px}
+/* ---------- M3 名臣 / 立绘 ----------
+   名册走「小卡 + 小图」：人物一屏看得更多；侍寝/剧情的大立绘走独立通道，不受这里影响。 */
+.talent-list{display:flex;flex-direction:column;gap:6px}
 .talent-card{
-  display:flex;align-items:center;gap:14px;
+  display:flex;align-items:center;gap:8px;
   background:var(--paper);border:1px solid var(--line);
-  border-radius:var(--radius);padding:10px 14px;
+  border-radius:var(--radius);padding:6px 8px;
 }
 .talent-card.fielded{border-color:var(--daiqing);background:rgba(62,107,92,.05)}
 .portrait-wrap{
-  flex:none;width:64px;height:75px;border-radius:8px;overflow:hidden;
+  flex:none;width:40px;height:48px;border-radius:6px;overflow:hidden;
   border:1px solid var(--line);background:var(--soft);
 }
-/* 妃嫔/秀女立绘放大（用户要求），不影响大臣、皇子 */
-.portrait-wrap.fem{width:124px;height:148px}
+/* 妃嫔小图：只在名册卡片里用；侍寝大图不走这个容器 */
+.portrait-wrap.fem{width:64px;height:76px}
 .portrait-wrap svg{display:block;width:100%;height:100%}
 /* 11-19 省内存：呼吸动画默认暂停，仅进入视口(.in-view)才运行；
    观察器不可用时 JS 给所有立绘补 .in-view，退化为原行为。 */
@@ -170,55 +171,146 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center;justify-conten
 .portrait-fallback .pf-tag{font-size:10px;letter-spacing:1px;color:var(--ink2);opacity:.8}
 .portrait-fallback .pf-hint{font-size:8.5px;letter-spacing:.3px;color:var(--ink2);opacity:.55;max-width:88%;text-align:center;line-height:1.3;margin-top:2px}
 .talent-main{flex:1;min-width:0}
-.talent-name{font-size:14px;font-weight:700;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.attr-row{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.talent-name{font-size:12px;font-weight:700;display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.attr-row{display:flex;flex-wrap:wrap;gap:3px;margin:3px 0}
 .attr{
-  display:flex;align-items:center;gap:6px;
-  font-size:11.5px;color:var(--ink2);
-  background:var(--soft);border:1px solid var(--line);border-radius:999px;padding:1px 10px;
+  display:flex;align-items:center;gap:3px;
+  font-size:10px;color:var(--ink2);
+  background:var(--soft);border:1px solid var(--line);border-radius:999px;padding:0 6px;
 }
-.attr b{font-size:12.5px;color:var(--ink)}
+.attr b{font-size:10.5px;color:var(--ink)}
 .attr.war b{color:var(--zhuqian)}
 .attr.gov b{color:var(--dailan)}
 .attr.lit b{color:var(--xuanzi)}
-.talent-foot{font-size:11.5px;color:var(--ink2)}
+.talent-foot{font-size:10px;color:var(--ink2)}
 /* 11-29 当日国势：名臣今日有效值提示 */
 .minister-daybanner{margin:6px 0 8px;padding:6px 10px;border-radius:6px;font-size:11.5px;
   color:var(--zhuqian);background:var(--soft);border:1px solid var(--line)}
-.talent-daymod{margin:3px 0;font-size:11px;color:var(--zhuqian)}
+.talent-daymod{margin:2px 0;font-size:9px;line-height:1.3;color:var(--ink2);opacity:.85}
 .talent-action{flex:none}
-.talent-action .btn{padding:5px 16px;font-size:12.5px}
+.talent-action .btn{padding:3px 9px;font-size:10.5px}
 .talent-card.pregnant{border-color:var(--teng);background:rgba(168,132,44,.05)}
 .preg-line{display:flex;align-items:center;gap:10px;margin-top:8px}
 .preg-line .bar{flex:1;height:6px}
 .preg-line .bar > i{background:var(--teng)}
 .preg-line span{font-size:11px;color:var(--teng);white-space:nowrap}
 
-/* ---------- 妃嫔卡：上下结构 + 两列（立绘放大） ---------- */
+/* ---------- 妃嫔卡：小图 + 信息并排，按钮整行（卡片比原来矮一大截） ---------- */
 .consort-grid{
-  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;
 }
 .talent-card.consort{
-  flex-direction:column;align-items:stretch;gap:10px;padding:12px;
+  display:grid;grid-template-columns:48px minmax(0,1fr);
+  grid-template-areas:"pic main" "act act";
+  align-items:start;gap:6px 7px;padding:7px;
 }
 .talent-card.consort .portrait-wrap.fem.consort-pic{
-  width:100%;height:auto;aspect-ratio:3/4;border-radius:10px;
+  grid-area:pic;width:48px;height:56px;aspect-ratio:auto;border-radius:6px;
 }
 .talent-card.consort .portrait-wrap.consort-pic .portrait-img{
   object-position:center 18%;
 }
-.consort-actions{display:flex;gap:8px;flex-wrap:wrap}
-.consort-actions .btn{flex:1;min-width:0;padding:6px 8px;font-size:12px}
-/* 手机端：妃子卡按钮改两列网格，避免 6 个按钮挤一行导致文字竖排。
-   flex:1 + min-width:0 在窄屏会把「相处」「她的故事」压成单字换行。 */
+.talent-card.consort .talent-main{grid-area:main}
+.talent-card.consort .talent-name{font-size:12px}
+.talent-card.consort .attr-row{gap:3px;margin:3px 0}
+.talent-card.consort .attr{font-size:10px;padding:0 6px}
+.talent-card.consort .attr b{font-size:10.5px}
+.talent-card.consort .talent-foot{font-size:10px}
+/* 名册卡片：徽章/按钮压到小字，避免标签竖排占满卡片 */
+.talent-card.consort .badge,
+.talent-card.consort .persona-chip{font-size:9px;padding:0 5px;line-height:1.6}
+.talent-card.consort .btn{font-size:10px;padding:3px 5px}
+.detail-chips{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:4px}
+/* 名册卡片：长文字默认收起，点「详情」再展开 */
+.detail-toggle{
+  display:inline-block;margin-top:2px;padding:0 6px;border:1px solid var(--line);
+  border-radius:999px;background:var(--soft);color:var(--ink2);
+  font-size:9px;line-height:1.6;cursor:pointer;
+}
+.detail-toggle:hover{color:var(--daiqing);border-color:var(--daiqing)}
+.consort-detail{margin-top:4px;font-size:10px;line-height:1.5;color:var(--ink2)}
+.consort-detail[hidden]{display:none}
+/* 按钮按文字宽度自适应，不拉满整行：一行能排更多，按键更窄 */
+.consort-actions{
+  grid-area:act;display:flex;flex-wrap:wrap;align-items:center;gap:4px;
+}
+.consort-actions .btn{
+  flex:0 0 auto;width:auto;white-space:nowrap;padding:3px 7px;font-size:10px;
+}
+/* 手机端也保持一行两位妃子：图与字再收一档，按钮两列小字 */
 @media(max-width:560px){
-  .consort-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
-  .consort-actions .btn{flex:none;width:100%;white-space:nowrap;padding:7px 6px;font-size:12px}
+  .consort-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .talent-card.consort{grid-template-columns:40px minmax(0,1fr);gap:4px 5px;padding:5px}
+  .talent-card.consort .portrait-wrap.fem.consort-pic{width:40px;height:48px}
+  .talent-card.consort .talent-name{font-size:11px;gap:3px}
+  .talent-card.consort .attr{font-size:9px;padding:0 4px}
+  .talent-card.consort .attr b{font-size:9.5px}
+  .talent-card.consort .talent-foot{font-size:9px}
+  .consort-actions{gap:3px}
+  .consort-actions .btn{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+    padding:3px 5px;font-size:9px}
 }
 .badge.rank{background:rgba(168,132,44,.14);color:var(--teng);border:1px solid rgba(168,132,44,.3)}
+/* 卡片上的位分标签可点：点击跳到该位分的妃嫔筛选 */
+.badge[data-rfilter]{cursor:pointer}
+.badge[data-rfilter]:hover{border-color:var(--daiqing);color:var(--daiqing)}
 .child-count{color:var(--teng);font-weight:700;font-size:11.5px}
-.prince-actions{display:flex;flex-direction:column;gap:6px}
-.prince-actions .btn{padding:5px 12px;font-size:12px;white-space:nowrap}
+/* 名臣卡：一行两位，小图 + 信息并排、按钮整行（与皇子/妃嫔一致） */
+.minister-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.minister-list .talent-card{
+  display:grid;grid-template-columns:40px minmax(0,1fr);
+  grid-template-areas:"pic main" "act act";
+  align-items:start;gap:6px 8px;padding:7px;
+}
+.minister-list .portrait-wrap{grid-area:pic}
+.minister-list .talent-main{grid-area:main}
+.minister-list .talent-name{font-size:11.5px}
+.minister-list .attr{font-size:9.5px;padding:0 5px}
+.minister-list .attr b{font-size:10px}
+.minister-list .talent-foot{font-size:9.5px}
+.minister-list .talent-action{grid-area:act;display:flex;flex-wrap:wrap;gap:4px}
+.minister-list .talent-action .btn{padding:3px 6px;font-size:9.5px}
+@media(max-width:560px){
+  .minister-list{gap:6px}
+  .minister-list .talent-card{grid-template-columns:34px minmax(0,1fr);gap:4px 5px;padding:5px}
+  .minister-list .portrait-wrap{width:34px;height:40px}
+  .minister-list .talent-name{font-size:11px}
+  .minister-list .attr{font-size:9px;padding:0 4px}
+  .minister-list .attr b{font-size:9.5px}
+  .minister-list .talent-foot{font-size:9px}
+  .minister-list .talent-action .btn{font-size:9.5px;padding:3px 5px}
+}
+
+/* 皇子卡：小图 + 信息并排，按钮整行；一行可放多位 */
+.prince-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px}
+.prince-list .talent-card{
+  display:grid;grid-template-columns:40px minmax(0,1fr);
+  grid-template-areas:"pic main" "act act";
+  align-items:start;gap:6px 8px;padding:7px;
+}
+.prince-list .portrait-wrap{grid-area:pic}
+.prince-list .talent-main{grid-area:main}
+.prince-list .talent-name{font-size:11.5px}
+.prince-list .attr{font-size:9.5px;padding:0 5px}
+.prince-list .attr b{font-size:10px}
+.prince-list .talent-foot{font-size:9.5px}
+.prince-list .prince-growth{margin-top:4px}
+/* 成长条文字允许换行，窄卡不再顶破边框 */
+.prince-list .preg-line{flex-wrap:wrap;gap:5px}
+.prince-list .preg-line span{white-space:normal;font-size:9.5px;line-height:1.3}
+.prince-list .bar{min-width:70px;height:5px}
+.prince-actions{grid-area:act;display:flex;flex-wrap:wrap;gap:4px}
+.prince-actions .btn{padding:3px 5px;font-size:9px;white-space:nowrap;max-width:100%}
+@media(max-width:560px){
+  .prince-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .prince-list .talent-card{grid-template-columns:34px minmax(0,1fr);gap:4px 5px;padding:5px}
+  .prince-list .portrait-wrap{width:34px;height:40px}
+  .prince-list .talent-name{font-size:11px}
+  .prince-list .attr{font-size:9px;padding:0 4px}
+  .prince-list .attr b{font-size:9.5px}
+  .prince-list .talent-foot{font-size:9px}
+  .prince-actions .btn{padding:3px 5px;font-size:9.5px}
+}
 /* 已致仕宗室折叠区：安静地列出资质与复起入口 */
 .retired-princes{background:rgba(120,116,108,.04)}
 .retired-princes .card-title{color:var(--ink2)}
@@ -230,9 +322,6 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center;justify-conten
 @media(max-width:480px){
   .retired-prince-row{flex-wrap:wrap;gap:6px}
   .rp-attr{flex:1 0 100%}
-}
-@media(max-width:560px){
-  .consort-grid{grid-template-columns:1fr}
 }
 /* 名臣 / 皇子 / 候选卡：窄屏下立绘与信息仍占第一行，操作按钮整行换行铺满，
    避免中间信息列被 3 个按钮挤成 ~50px 导致三维属性竖排溢出 */
@@ -249,6 +338,18 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center;justify-conten
   padding:4px 14px;background:var(--card);color:var(--ink2);font-size:13px;
 }
 .chip.active{background:var(--daiqing);border-color:var(--daiqing);color:var(--card)}
+/* 12-08 收工三问点选：chip 即点即选，选中态用 .on 避免与奏折页 .active 混义 */
+.wu-grid{display:flex;flex-direction:column;gap:9px}
+.wu-row label{display:block;font-size:12px;color:var(--ink3);margin-bottom:5px}
+.wu-chips{display:flex;flex-wrap:wrap;gap:6px}
+.wu-chip{cursor:pointer;padding:3px 10px;font-size:12px}
+.wu-chip:hover{border-color:var(--daiqing)}
+.wu-chip.on{background:var(--daiqing);border-color:var(--daiqing);color:#fff}
+.wu-add{cursor:pointer;padding:3px 10px;font-size:12px;border-style:dashed;color:var(--ink3)}
+/* 12-08 收工分流按钮 */
+.wu-next{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.wu-next .btn{flex:1;min-width:150px;font-size:12.5px}
+.wu-add:hover{color:var(--daiqing);border-color:var(--daiqing)}
 .mem-list{display:flex;flex-direction:column;gap:10px}
 .mem-card{
   background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);
@@ -465,6 +566,10 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center;justify-conten
   box-shadow:0 2px 6px rgba(60,50,35,.2)}
 .tg-name{font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tg-owned{font-size:11px;color:var(--daiqing);font-weight:600}
+/* 功效小字：直接印在货架签上，不必点开才知道做什么用 */
+.tg-effect{font-size:10px;line-height:1.25;color:#6B6355;margin-top:2px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tg-cell{cursor:pointer}
 .tg-foot{display:flex;align-items:center;justify-content:space-between;margin-top:3px}
 .tg-price{font-size:12px;color:#8A6A2E}
 .tg-label .btn.sm{padding:2px 9px;font-size:11px}
@@ -501,7 +606,7 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center;justify-conten
 .persona-row{display:flex;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap}
 .persona-chip{font-size:11px;color:var(--daiqing);background:rgba(62,107,92,.1);
   border-radius:999px;padding:2px 9px;font-weight:600}
-.favor-mini{flex:1;min-width:70px;height:6px;border-radius:999px;background:rgba(54,58,50,.12);overflow:hidden}
+.favor-mini{flex:1;min-width:50px;height:6px;border-radius:999px;background:rgba(54,58,50,.12);overflow:hidden}
 .favor-mini-fill{display:block;height:100%;border-radius:999px;
   background:linear-gradient(90deg,#e98aa6,#c75b7a);transition:width .25s ease}
 .favor-mini-val{font-size:11px;color:var(--ink2);white-space:nowrap}
@@ -622,8 +727,11 @@ body[data-ambient="night"] .favor-screen::before{opacity:.09;filter:grayscale(.7
 .favor-foot .btn.ghost{background:rgba(255,255,255,.14);color:#fff;border-color:rgba(255,255,255,.3)}
 .favor-foot .btn.ghost:hover{background:rgba(255,255,255,.24)}
 /* 名册卡片：宠爱 / 喜爱 双迷你条 */
-.mini-pair{display:flex;gap:10px;flex:1;min-width:0}
-.mini-item{display:flex;align-items:center;gap:5px;flex:1;min-width:0}
+.mini-pair{display:flex;flex-wrap:wrap;gap:6px 10px;flex:1;min-width:0}
+/* 名册妃子卡窄屏也保持每条独立一行，避免「宠/爱」两条挤在一起、数值压住进度条 */
+.talent-card.consort .mini-pair{gap:5px}
+.talent-card.consort .mini-item{flex:1 1 100%}
+.mini-item{display:flex;align-items:center;gap:5px;flex:1 1 120px;min-width:0}
 .mini-tag{font-size:10px;color:#fff;background:linear-gradient(90deg,#e98aa6,#c75b7a);
   border-radius:999px;padding:1px 6px;font-weight:700;flex:none}
 .mini-tag.dote{background:linear-gradient(90deg,#d9b36b,#b98a3a)}
@@ -668,8 +776,8 @@ body[data-ambient="night"] .favor-screen::before{opacity:.09;filter:grayscale(.7
 
 /* ---------- 多姿态立绘 ---------- */
 .consort-pic.multi{cursor:pointer;position:relative}
-.consort-pic.multi::after{content:"⇄";position:absolute;right:6px;bottom:6px;z-index:2;
-  background:rgba(20,16,14,.52);color:#fff;font-size:11px;border-radius:6px;padding:1px 5px;pointer-events:none}
+.consort-pic.multi::after{content:"⇄";position:absolute;right:3px;bottom:3px;z-index:2;
+  background:rgba(20,16,14,.52);color:#fff;font-size:9px;border-radius:4px;padding:0 3px;pointer-events:none}
 .favor-poses{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:3;
   display:flex;gap:7px;background:rgba(20,16,14,.36);padding:6px 10px;border-radius:999px;
   backdrop-filter:blur(3px)}
@@ -2725,3 +2833,274 @@ body.zen .page-root{max-width:960px}
 @media(min-width:620px){
   .dialog.wide .dialog-body:has(.joint-body){display:block}
 }
+
+/* 12-03 妃子提醒卡：总览入口 + 弹窗立绘清单 */
+.rm-card-body{display:flex;gap:14px;align-items:center;padding:4px 0}
+.rm-card-face{width:88px;flex:0 0 88px;text-align:center}
+.rm-card-face svg,.rm-card-face img{width:88px;height:104px;object-fit:cover;object-position:top}
+.rm-card-main{flex:1 1 auto;min-width:0}
+.rm-card-line{font-size:12.5px;color:var(--ink);margin:0 0 8px;line-height:1.6}
+.rm-modal-wrap{display:flex;gap:18px;align-items:flex-start}
+.rm-art{width:150px;flex:0 0 150px;text-align:center}
+.rm-art svg,.rm-art img{width:150px;height:180px;object-fit:cover;object-position:top}
+.rm-art-name{display:block;font-size:12.5px;color:var(--daiqing);margin-top:4px}
+.rm-modal-main{flex:1 1 auto;min-width:0}
+.rm-line{font-size:13px;color:var(--ink);line-height:1.7;margin:0 0 8px;font-style:italic}
+.rm-list{display:flex;flex-direction:column;gap:6px;margin:10px 0 12px}
+.rm-item{display:flex;align-items:flex-start;gap:8px;font-size:12.5px;line-height:1.5;
+  padding:7px 9px;border:1px solid var(--line);border-radius:7px;cursor:pointer}
+.rm-item:hover{border-color:var(--daiqing)}
+.rm-item.done{opacity:.55}
+.rm-item.done .rm-text{text-decoration:line-through}
+.rm-item input{margin:2px 0 0;accent-color:var(--daiqing)}
+.rm-text{flex:1 1 auto}
+.rm-del{border:0;background:none;color:var(--ink2);font-size:16px;line-height:1;cursor:pointer;padding:0 2px}
+.rm-add{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.rm-add input{flex:1 1 180px;min-width:120px;padding:6px 9px;border:1px solid var(--line);
+  border-radius:6px;background:var(--card);color:var(--ink);font-size:12.5px}
+.rm-add select{padding:6px;border:1px solid var(--line);border-radius:6px;
+  background:var(--card);color:var(--ink);font-size:12px}
+@media(max-width:620px){
+  .rm-modal-wrap{flex-direction:column}
+  .rm-art{width:100%;flex:1 1 auto}
+  .rm-art svg,.rm-art img{height:130px}
+}
+
+/* 12-03 修正：立绘用 contain 保持全身比例（cover 会把人裁成上半身），
+   弹窗走 wide 单栏；顶栏迷你角标常驻。 */
+.rm-art,.rm-card-face{overflow:visible}
+.rm-art svg,.rm-art img,.rm-card-face svg,.rm-card-face img{
+  width:100%;height:auto;max-height:none;object-fit:contain;object-position:center top;
+  display:block;background:none}
+.rm-art{width:190px;flex:0 0 190px;display:flex;flex-direction:column;align-items:center}
+.rm-modal-wrap{gap:24px;align-items:flex-start}
+.rm-modal-main{flex:1 1 auto;min-width:0;padding-top:2px}
+.rm-line{font-size:14px}
+.rm-card-face{width:76px;flex:0 0 76px}
+.rm-card-body{gap:12px}
+
+/* 顶栏常驻角标 */
+.rm-badge{margin-left:auto;display:flex;align-items:center;gap:5px;flex:0 0 auto;
+  border:1px solid var(--line);border-radius:999px;background:rgba(62,107,92,.06);
+  color:var(--ink);font-size:12px;padding:3px 9px 3px 3px;cursor:pointer;
+  align-self:center;line-height:1;transition:border-color .15s,background .15s}
+.rm-badge:hover{border-color:var(--daiqing);background:rgba(62,107,92,.12)}
+.rm-badge.has-todo{border-color:#B3542E}
+.rm-badge-face{width:26px;height:26px;border-radius:50%;overflow:hidden;flex:0 0 26px;
+  display:flex;align-items:center;justify-content:center;background:rgba(62,107,92,.1)}
+.rm-badge-face svg,.rm-badge-face img{width:26px;height:26px;object-fit:cover;object-position:center top}
+.rm-badge-num{font-weight:500;color:#B3542E;min-width:8px;text-align:center}
+.rm-badge-label{color:var(--ink2)}
+.rm-badge.has-todo .rm-badge-num{color:#B3542E}
+/* 12-07 上次专注强调条：提醒卡片里醒目显示，距今时间用暖色突出 */
+.rm-last-focus{display:flex;align-items:center;gap:9px;margin:4px 0 10px;padding:9px 12px;
+  border-radius:8px;border:1px solid var(--line);background:var(--soft);
+  font-size:13px;color:var(--ink2);line-height:1.5}
+.rm-last-focus.has{border-left:3px solid #B3542E;background:rgba(179,84,46,.08)}
+.rm-lf-icon{font-size:18px;color:#B3542E;flex:none;line-height:1}
+.rm-lf-body b{font-weight:600;color:var(--ink)}
+.rm-lf-body em{font-style:normal;font-weight:600;color:#B3542E}
+/* 12-07 多去处跳转选择器 */
+.rm-jump-list{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+
+@media(max-width:620px){
+  .rm-modal-wrap{flex-direction:column;align-items:center;gap:8px}
+  .rm-art{width:150px;flex:1 1 auto;max-height:190px;overflow:hidden}
+  .rm-modal-main{width:100%}
+  .rm-badge-label{display:none}
+  .rm-badge{padding:3px 7px 3px 3px}
+  .rm-card-face{width:60px;flex:0 0 60px}
+}
+
+/* 12-03 手机：立绘整体缩小（不裁切），避免 9:16 全身像撑高弹窗 */
+@media(max-width:620px){
+  .rm-art{width:120px;flex:0 0 120px;max-height:none;overflow:visible}
+  .rm-art svg,.rm-art img{width:120px;height:auto;object-fit:contain;max-height:210px}
+  .rm-badge-face,.rm-badge-face svg,.rm-badge-face img{width:22px;height:22px;flex-basis:22px}
+  .topbar{gap:8px}
+}
+
+/* 12-03 奏折版本链 */
+.mv-chain{display:flex;flex-direction:column;gap:8px}
+.mv-row{padding:9px 11px;border:1px solid var(--line);border-radius:8px}
+.mv-row b{display:block;font-size:13px;color:var(--daiqing);margin-bottom:4px}
+.mv-row .card-note{display:block;font-size:11.5px;margin-top:2px;line-height:1.5}
+
+/* 12-03 奏折版本投入条（取代小目标进度条） */
+.mv-invest{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  font-size:11.5px;color:var(--ink2);margin:5px 0;padding:4px 8px;
+  border-left:3px solid var(--daiqing);background:rgba(62,107,92,.05);border-radius:0 6px 6px 0}
+.mv-invest.sealed{border-left-color:#B3542E;background:rgba(179,84,46,.06)}
+.mv-invest .mv-v{font-weight:500;color:var(--daiqing)}
+.mv-invest.sealed .mv-v{color:#B3542E}
+.mv-invest .mv-d{margin-left:auto}
+
+/* 12-03 知音鼓励：正面直接的一句话 */
+.soul-line{display:flex;align-items:center;gap:10px;margin-top:12px;padding:8px 10px;
+  border-left:3px solid var(--daiqing);background:rgba(62,107,92,.05);border-radius:0 8px 8px 0}
+.soul-face{width:34px;height:34px;flex:0 0 34px;border-radius:50%;overflow:hidden;
+  display:flex;align-items:center;justify-content:center}
+.soul-face svg,.soul-face img{width:34px;height:34px;object-fit:cover;object-position:center top}
+.soul-words{font-size:12.5px;line-height:1.6;color:var(--ink)}
+.soul-words b{color:var(--daiqing);font-weight:500}
+/* 12-07 嵌入式励志语录：不弹窗、低对比，署名随句 */
+.quote-line{margin:8px 0 10px;padding:7px 10px;font-size:12.5px;line-height:1.65;
+  color:var(--ink2);background:rgba(62,107,92,.04);border-left:2px solid var(--daiqing);
+  border-radius:0 6px 6px 0}
+.quote-mark{color:var(--daiqing);opacity:.65}
+.soul-say{margin:0 0 10px;padding:9px 11px;border-radius:8px;
+  background:rgba(62,107,92,.07);color:var(--ink);font-size:13px;line-height:1.6}
+
+/* ---------- 12-03 知音提醒：右下角气泡，隔一阵轻轻催一折 ---------- */
+#nudge-root{position:fixed;right:24px;bottom:24px;z-index:62;pointer-events:none}
+#nudge-root:empty{display:none}
+.nudge-card{
+  pointer-events:auto;display:flex;gap:10px;align-items:flex-start;
+  width:min(340px,calc(100vw - 32px));
+  background:var(--card);border:1px solid var(--line);border-left:3px solid var(--teng);
+  border-radius:12px;padding:10px 12px;
+  box-shadow:0 10px 30px rgba(54,58,50,.16);
+  animation:nudge-in .26s ease both;
+}
+@keyframes nudge-in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.nudge-face{flex:none;width:42px;height:42px;border-radius:50%;overflow:hidden;
+  background:var(--soft);border:1px solid var(--line)}
+.nudge-face svg,.nudge-face img{width:100%;height:100%;object-fit:cover;display:block}
+.nudge-main{flex:1;min-width:0}
+.nudge-head{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink2)}
+.nudge-head b{color:var(--ink);font-size:12.5px;font-weight:600}
+.nudge-head span{font-size:10.5px;color:var(--ink3);border:1px solid var(--line);
+  border-radius:4px;padding:0 4px;line-height:1.5}
+.nudge-words{margin:5px 0 8px;font-size:12.5px;line-height:1.65;color:var(--ink)}
+.nudge-foot{display:flex;align-items:center;gap:8px}
+.nudge-meta{font-size:11px;color:var(--ink3);flex:1;min-width:0;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nudge-go{flex:none;border:1px solid var(--daiqing);background:var(--daiqing);color:#fff;
+  border-radius:7px;font-size:12px;padding:4px 10px;cursor:pointer}
+.nudge-go:hover{filter:brightness(1.06)}
+.nudge-go.secondary{background:transparent;color:var(--daiqing)}
+@media(max-width:560px){
+  #nudge-root{left:12px;right:12px;bottom:76px}
+  .nudge-card{width:auto}
+}
+
+/* ---------- 12-04 连续闲话：她先迎接，说话/动作同轮接续，离开才结算 ---------- */
+.talk-open{margin:0 0 8px;padding:10px 12px;border-left:3px solid var(--daiqing);
+  background:rgba(62,107,92,.06);border-radius:0 8px 8px 0;
+  font-size:13px;line-height:1.7;color:var(--ink)}
+.talk-recall{margin:0 0 8px;font-size:11.5px;color:var(--ink3)}
+.talk-kinds{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.talk-acts{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:5px}
+.talk-act{display:flex;flex-direction:column;gap:1px;align-items:flex-start;text-align:left;
+  padding:6px 7px;border:1px solid var(--line);border-radius:7px;background:var(--card);
+  cursor:pointer;font-family:inherit;color:var(--ink);transition:border-color .15s}
+.talk-act:hover{border-color:var(--teng)}
+.talk-act b{font-size:11.5px;font-weight:600;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.talk-act small{display:none;font-size:10px;color:var(--ink3);line-height:1.3}
+.talk-kind{display:flex;flex-direction:column;gap:3px;align-items:flex-start;text-align:left;
+  padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:var(--card);
+  cursor:pointer;font-family:inherit;color:var(--ink);transition:border-color .15s}
+.talk-kind:hover{border-color:var(--daiqing)}
+.talk-kind b{font-size:12.5px;font-weight:600}
+.talk-kind small{font-size:11px;color:var(--ink3);line-height:1.45}
+.talk-tell{margin-top:10px}
+.talk-input{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--line);
+  border-radius:8px;background:var(--paper);font-size:13px;color:var(--ink);font-family:inherit}
+.talk-chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.talk-chip{border:1px solid var(--line);background:var(--paper);border-radius:999px;
+  padding:3px 9px;font-size:11.5px;color:var(--ink2);cursor:pointer;font-family:inherit}
+.talk-chip:hover{border-color:var(--teng);color:var(--teng)}
+.talk-encourage{margin:10px 0 6px;padding:9px 11px;border-radius:8px;
+  background:rgba(168,132,44,.10);color:var(--ink);font-size:13px;line-height:1.65}
+.talk-memory{margin:0 0 8px;font-size:11.5px;color:var(--ink3)}
+/* 12-04 连续闲话：一轮轮往下接 + 危机收口，像聊天，不像表单 */
+.talk-turns{display:flex;flex-direction:column;gap:7px;margin-bottom:10px;
+  max-height:180px;overflow-y:auto;padding-right:3px}
+.talk-turns .talk-hers b{font-weight:600;color:var(--teng)}
+.talk-transcript{display:flex;flex-direction:column;gap:7px;margin-bottom:10px}
+.talk-mine,.talk-hers{margin:0;padding:8px 11px;border-radius:9px;font-size:13px;line-height:1.65}
+.talk-mine{align-self:flex-end;background:rgba(62,107,92,.10);color:var(--ink2)}
+.talk-hers{align-self:flex-start;background:rgba(168,132,44,.10);color:var(--ink)}
+.talk-follow{display:flex;flex-wrap:wrap;gap:7px}
+.talk-follow .btn{font-size:12px;padding:6px 10px}
+.talk-crisis{margin:0;padding:12px 14px;border-radius:9px;line-height:1.8;font-size:13px;
+  background:rgba(168,132,44,.10);color:var(--ink)}
+@media(max-width:560px){
+  .talk-kinds{grid-template-columns:1fr}
+  .talk-acts{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .talk-act small{display:none}
+  .talk-turns{max-height:38vh}
+}
+.talk-kinds-col{grid-template-columns:1fr}
+
+/* ---------- 12-04 夜话：三轮深聊 ---------- */
+.soul-talk{
+  flex:none;margin-left:auto;border:1px solid var(--daiqing);background:transparent;
+  color:var(--daiqing);border-radius:7px;font-size:12px;padding:4px 10px;
+  cursor:pointer;font-family:inherit;white-space:nowrap;
+}
+.soul-talk:hover{background:var(--daiqing);color:#fff}
+.nt-thread{display:flex;flex-direction:column;gap:10px;margin:2px 0 12px;
+  max-height:46vh;overflow:auto}
+.nt-line{display:flex;flex-direction:column;gap:3px;max-width:88%}
+.nt-line p{margin:0;font-size:13px;line-height:1.75;color:var(--ink);
+  padding:8px 11px;border-radius:10px}
+.nt-her{align-self:flex-start}
+.nt-her p{background:rgba(62,107,92,.08);border-left:3px solid var(--daiqing);
+  border-radius:0 10px 10px 0}
+.nt-me{align-self:flex-end;align-items:flex-end}
+.nt-me p{background:var(--soft);border:1px solid var(--line)}
+.nt-who{font-size:11px;color:var(--ink3);padding:0 2px}
+.nt-input-row{display:flex;gap:8px;align-items:center}
+.nt-input{flex:1;min-width:0}
+.nt-crisis{margin-top:10px;padding:10px 12px;border-radius:8px;
+  background:rgba(180,70,50,.08);border-left:3px solid var(--zhuqian);
+  font-size:12.5px;line-height:1.7;color:var(--ink)}
+.nt-done{margin-top:8px}
+@media(max-width:560px){
+  .nt-thread{max-height:52vh}
+  .nt-line{max-width:100%}
+  .nt-input-row{flex-direction:column;align-items:stretch}
+  .nt-input-row .btn{width:100%}
+}
+/* 夜话：宽弹窗在 >=620px 是两列网格，这里整块跨满，保持单列对话流 */
+.dialog.wide .dialog-body>.nt-wrap{grid-column:1/-1}
+
+/* ---------- 12-04 关系门：一场戏三选一 ---------- */
+/* 关系门入口：独占一行，一眼看出「这是一场戏」，不是日常动作 */
+.consort-actions .rel-entry{flex:1 0 100%;white-space:nowrap;
+  border-color:var(--zhuqian);color:var(--zhuqian)}
+.consort-actions .rel-entry:hover{background:var(--zhuqian);color:#fff}
+.rel-wrap{display:flex;flex-direction:column;gap:0}
+.rel-place{margin:0 0 6px;font-size:12px;line-height:1.7;color:var(--ink3)}
+.rel-act{margin:0 0 10px;font-size:12.5px;line-height:1.75;color:var(--ink2,var(--ink3))}
+.rel-say{margin:0 0 12px;padding:9px 12px;font-size:13.5px;line-height:1.8;
+  color:var(--ink);background:rgba(62,107,92,.07);
+  border-left:3px solid var(--daiqing);border-radius:0 9px 9px 0}
+.rel-choices{display:flex;flex-direction:column;gap:8px}
+.rel-choice{display:block;width:100%;text-align:left;cursor:pointer;
+  font-family:inherit;font-size:13px;line-height:1.6;color:var(--ink);
+  background:var(--soft);border:1px solid var(--line);border-radius:9px;
+  padding:10px 12px;transition:border-color .15s,background .15s}
+.rel-choice:hover{border-color:var(--daiqing);background:rgba(62,107,92,.06)}
+.rel-choice b{font-weight:600}
+.rel-reply{margin:0 0 10px;padding:9px 12px;font-size:13px;line-height:1.8;
+  color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:9px}
+.rel-got{margin:0 0 4px;padding:9px 12px;font-size:12.5px;line-height:1.8;
+  color:var(--ink);background:rgba(180,140,60,.08);
+  border-left:3px solid #b08c3c;border-radius:0 9px 9px 0}
+.rel-keep{margin:0;font-size:12px;line-height:1.7;color:var(--ink3)}
+@media(max-width:560px){
+  .rel-choice{padding:11px 12px}
+  .consort-actions .rel-entry{grid-column:1/-1;width:100%}
+}
+
+/* 12-06 收工微剧情：比普通说明文字稍重一点，像收工时落笔的一句 */
+.after-work-card .focus-echo{
+  margin:8px 0 6px;padding:7px 10px;
+  border-left:2px solid var(--jade,#3E6B5C);
+  background:rgba(62,107,92,.06);
+  color:var(--ink2,#444);line-height:1.65;font-size:11.5px;
+}
+.echo-changes{display:block;margin-top:5px;color:var(--jade,#3E6B5C);font-size:11px;line-height:1.6}

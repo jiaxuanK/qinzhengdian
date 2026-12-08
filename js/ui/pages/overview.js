@@ -4,44 +4,9 @@
   var UI = QZD.ui;
   var qlEditingId = null; /* 管理面板正在编辑的标签 id */
 
-  function resRow(s){
-    return CFG.RESOURCES.map(function(r){
-      return '<div class="pill">' +
-        '<i class="dot" style="background:' + r.color + '"></i>' +
-        '<span class="pill-name">' + r.name + '</span>' +
-        '<b class="pill-val" id="ov-res-' + r.key + '">' + UI.fmt.num(s.resources[r.key]) + '</b>' +
-      '</div>';
-    }).join('');
-  }
-
-  /* 纵向资源列（皇帝卡右侧，每项一行） */
-  function resCol(s){
-    return CFG.RESOURCES.map(function(r){
-      return '<div class="pill">' +
-        '<i class="dot" style="background:' + r.color + '"></i>' +
-        '<span class="pill-name">' + r.name + '</span>' +
-        '<b class="pill-val" id="ov-res-' + r.key + '">' + UI.fmt.num(s.resources[r.key]) + '</b>' +
-      '</div>';
-    }).join('');
-  }
-
-  /* 今日专注总时长直接读 study 记录（不再依赖任务） */
-  function todayFocus(){
-    var st = QZD.study.snapshot();
-    return st.doneMin;
-  }
-
-  function todayPanel(s){
-    var st = QZD.study.snapshot();
-    var ck = st.checkin || { total: 0, done: 0, score: 0, allDone: false };
-    return '<section class="card">' +
-      '<div class="card-head"><span class="card-title">今日治学</span>' +
-      '<span class="card-note">打卡次日 0 时归档</span></div>' +
-      '<p class="today-line">今日专注 <b id="ov-focus">' + UI.fmt.num(st.doneMin) + '</b> 分钟 · ' +
-      '打卡 <b id="ov-taskdone">' + ck.done + ' / ' + ck.total + '</b> 完成</p>' +
-      '<div class="bar"><i id="ov-taskbar" style="width:' + ck.score + '%"></i></div>' +
-    '</section>';
-  }
+  /* 12-08 清理：原 resRow/resCol/todayFocus/todayPanel 只服务于已删除的
+     overviewBody 死页与从不执行的 QZD.overview.tick，整块移除。
+     本文件现在是「总览组件库 + 全局事件委托」，页面注册在 tasks.js。 */
 
   /* 12-02 家族纪事：每月只露一条最有分量的家事，细项仍在名册里。 */
   function familyPanel(s){
@@ -78,85 +43,8 @@
     '</section>';
   }
 
-  function rate(num){
-    return (Math.round((num || 0) * 100) / 100).toFixed(2);
-  }
-
-  function realmPanel(s){
-    var K = QZD.conquest;
-    var C = CFG.CONQUEST;
-    var owned = K.ownedList().length;
-    var power = K.power();
-    var totals = K.totals();
-    var next = K.nextTarget();
-    var pct = Math.round(owned / C.CITIES.length * 100);
-    var buff = QZD.checkin.buffValue();
-
-    return '<section class="card">' +
-      '<div class="card-head"><span class="card-title">江 山</span>' +
-      (buff
-        ? '<span class="badge buff">战力 +' + Math.round(buff * 100) + '%</span>'
-        : '<span class="card-note">宏图征伐</span>') + '</div>' +
-      '<p class="today-line">战力 <b>' + UI.fmt.num(power) + '</b> · 属城 <b>' +
-        owned + ' / ' + C.CITIES.length + '</b> · 贡赋 金+' + (totals.jinQian||0).toFixed(2) +
-        '/分 国+' + (totals.guoJin||0).toFixed(2) + '/分</p>' +
-      '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
-      (next
-        ? '<p class="page-foot" style="margin:8px 4px 0">下一目标：「' + next.name +
-          '」守备 ' + next.defense + ' · 战力达标即可出征</p>'
-        : '<p class="page-foot" style="margin:8px 4px 0">十二城尽归版图，四海宾服。</p>') +
-    '</section>';
-  }
-
-  function memorialPanel(s){
-    var M = QZD.memorials;
-    var POMO = QZD.pomodoro;
-    var now = Date.now();
-    var list = (s.memorials || []).filter(function(m){
-      if(m.status === 'pizhong') return true;
-      return m.status === 'banjie' && m.id === M.flash.id && now < M.flash.until;
-    }).sort(function(a, b){ return b.createdAt - a.createdAt; }).slice(0, 3);
-
-    var body;
-    if(!list.length){
-      body = '<div class="empty">尚无批阅中的奏折<span class="card-note">到「今日勤政」新建奏折并开始专注</span></div>';
-    }else{
-      body = '<div class="mem-list">' + list.map(function(m){
-        var pr = M.progress(m);
-        var flashing = m.id === M.flash.id && now < M.flash.until;
-        var action;
-        if(m.status === 'banjie'){
-          action = '<span class="badge ok">已办结</span>';
-        }else if(POMO.isActive() && POMO.boundId() === m.id){
-          action = '<button class="btn ghost" disabled>专注中</button>';
-        }else if(POMO.isActive()){
-          action = '<button class="btn ghost" disabled>另有专注中</button>';
-        }else{
-          action = '<button class="btn primary" data-pomo-start="' + m.id + '">继续专注</button>';
-        }
-        return '<div class="mem-card' + (flashing ? ' flash' : '') + '">' +
-          '<div class="mem-top">' +
-            '<div class="mem-title">' + UI.fmt.escape(m.title) + '</div>' +
-            '<div class="mem-actions">' + action + '</div>' +
-          '</div>' +
-          '<div class="mem-badges">' +
-            '<span class="badge tag">' + M.tagName(m.tag) + '</span>' +
-            '<span class="badge ' + M.priorityCls(m.priority) + '">' + M.priorityName(m.priority) + '</span>' +
-            '<span class="badge status-' + m.status + '">' + M.statusName(m.status) + '</span>' +
-            '<span class="badge">累计 ' + pr.focusMin + ' 分 · ' + pr.sessions + ' 次</span>' +
-          '</div>' +
-          '<div class="mem-progress">' +
-            '<div class="bar"><i style="width:' + pr.pct + '%"></i></div>' +
-            '<span>' + (pr.total ? '小目标 ' + pr.done + ' / ' + pr.total : '专注 ' + pr.focusMin + ' 分钟') + '</span>' +
-          '</div>' +
-        '</div>';
-      }).join('') + '</div>';
-    }
-    return '<section class="card">' +
-      '<div class="card-head"><span class="card-title">批阅中的奏折</span></div>' +
-      body +
-    '</section>';
-  }
+  /* 12-08 清理：rate / realmPanel / memorialPanel 只被死页 overviewBody 引用，
+     且 tasks.js 从未消费，整块移除。 */
 
   /* ---------- 今日行动区：按当前状态给几条可点的下一步 ---------- */
   function actionPanel(){
@@ -179,8 +67,8 @@
         items.push({ icon:'▸', title:'继续批阅', sub:'有 ' + pizhong.length + ' 折待续 · 点选其一',
                      act:'goto', target:'memorials', tone:'hot' });
       }else{
-        items.push({ icon:'▸', title:'开始一场专注', sub:'新建奏折或继续未完的事',
-                     act:'goto', target:'tasks', tone:'hot' });
+        items.push({ icon:'▸', title:'开始一场专注', sub:'到奏折页新建或点开一折',
+                     act:'goto', target:'memorials', tone:'hot' });
       }
     }
 
@@ -234,7 +122,22 @@
             '<i>' + UI.fmt.escape(it.sub) + '</i></span>' +
         '</button>';
       }).join('') + '</div>' +
+      soulLine(nowActive) +
+      ((QZD.quote && QZD.quote.html) ? QZD.quote.html(nowActive ? 'FOCUS' : 'START', { key:'action' }) : '') +
     '</section>';
+  }
+
+  /* 12-03 知音鼓励：还没开始时，妃子正面说一句，给「动起来」的勇气 */
+  function soulLine(nowActive){
+    if(!QZD.soul || !QZD.soul.lineFor || nowActive) return '';  /* 正在专注时不说破冰的话 */
+    var c = QZD.soul.speaker();
+    if(!c) return '';
+    return '<div class="soul-line"><span class="soul-face">' +
+      QZD.portrait.svg(c.id, c.name, { kind:'female', img:c.img, model:c.model }) +
+      '</span><span class="soul-words"><b>' + UI.fmt.escape(c.name) + '</b>：' +
+      UI.fmt.escape(QZD.soul.lineFor('start', c)) + '</span>' +
+      '<button class="soul-talk" data-nighttalk="' + UI.fmt.escape(c.id) + '" ' +
+        'title="坐下来，聊三轮">说说话</button></div>';
   }
 
   /* ---------- 周进度卡：66h目标环 + 本周三事完成环 ---------- */
@@ -463,8 +366,8 @@
           ? '<div class="emperor-photo" style="background-image:url(\'' +
               UI.fmt.escape(cur) + '\')"></div>'
           : '<div class="emp-avatar-none">帝</div>') +
-        '<button class="emp-avatar-edit" data-pick-emperor' + (list.length ? '' : ' disabled') +
-          ' title="更换立绘">换</button>' +
+        '<button class="emp-avatar-edit" data-pick-emperor' +
+          ' title="更换立绘 / 导入帝王图包">换</button>' +
       '</div>' +
       '<div class="emp-info">' +
         '<div class="emp-head">' +
@@ -736,21 +639,13 @@
     '</section>';
   }
 
-  function overviewBody(){
-    var s = QZD.state;
-    /* 外层 wrapper 供 CSS 统一给各卡加顶部色条/层次；不改动各卡内部逻辑 */
-    return '<div class="overview-page">' +
-      quickBar() + dynastyBanner() + emperorPanel(s) +
-      actionPanel() + weekProgressCard() + quickProgressCard() +
-      researchPanel() + todayPanel(s) + familyPanel(s) + edictPanel(s) + memorialPanel(s) +
-    '</div>';
-  }
-
-  UI.register('overview', overviewBody);
-  /* 暴露给顶栏（每页可见）和 summary 页面复用 */
-  QZD.ui._overviewBody = overviewBody;
+  /* 12-08 清理：原 overviewBody() 整页注册从未被渲染（导航里没有 overview 页，
+     总览是 summary 分组 + tasks.js 的 ov 子页），已删除。
+     保留下面两块被真实消费的导出：
+       _emperorPanel → render.js 顶栏每页可见
+       _overviewParts → tasks.js 的 ov / quick 页拼装组件
+     familyPanel / edictPanel 本次补回 ov 页真正显示。 */
   QZD.ui._emperorPanel = emperorPanel;
-  /* 暴露子函数供 summary 页面拼概要 */
   QZD.ui._overviewParts = {
     quickBar: quickBar,
     dynastyBanner: dynastyBanner,
@@ -758,14 +653,21 @@
     weekProgressCard: weekProgressCard,
     quickProgressCard: quickProgressCard,
     researchPanel: researchPanel,
-    todayPanel: todayPanel,
     familyPanel: familyPanel,
-    edictPanel: edictPanel,
-    realmPanel: realmPanel,
-    memorialPanel: memorialPanel
+    edictPanel: edictPanel
   };
 
   document.addEventListener('click', function(e){
+    /* 12-04 夜话：从知音卡点进来，聊三轮 */
+    var nt = e.target.closest && e.target.closest('[data-nighttalk]');
+    if(nt){
+      var ntc = QZD.harem && QZD.harem.consortById
+        ? QZD.harem.consortById(nt.getAttribute('data-nighttalk')) : null;
+      if(!ntc){ UI.toast('没有可说话的人'); return; }
+      if(!QZD.nighttalkUI){ UI.toast('夜话暂未开放'); return; }
+      QZD.nighttalkUI.open(ntc);
+      return;
+    }
     /* 便捷门：点标签用系统浏览器打开 */
     var qo = e.target.closest('[data-ql-open]');
     if(qo){
@@ -802,20 +704,44 @@
     var btn = e.target.closest('[data-pick-emperor]');
     if(!btn || btn.disabled) return;
 
-    var list = (QZD.ASSETS && QZD.ASSETS.emperor) || [];
-    if(!list.length) return;
+    openEmperorPicker();
+  });
 
-    var body = '<div class="emp-pick">' + list.map(function(src, i){
-      return '<button class="emp-thumb' + (src === QZD.state.emperorPortrait ? ' active' : '') +
-        '" data-emp-src="' + UI.fmt.escape(src) + '">' +
-        '<img src="' + UI.fmt.escape(src) + '" alt="立绘' + (i + 1) + '"></button>';
-    }).join('') + '</div>';
+  /* 更换皇帝立绘：内建立绘（assets/images/king）+ 本机导入的帝王图包，合成一个列表。
+     手机上选不了文件夹，所以这条路只认 .json：电脑导出 → 传手机 → 手机导入。 */
+  function openEmperorPicker(){
+    var list = (QZD.ASSETS && QZD.ASSETS.emperor) || [];
+    var keys = (QZD.ASSETS && QZD.ASSETS.emperorKeys) || [];
+    var cur = QZD.state.emperorPortrait || '';
+
+    var body = (list.length
+      ? '<div class="emp-pick">' + list.map(function(src, i){
+          return '<button class="emp-thumb' + (src === cur ? ' active' : '') +
+            '" data-emp-src="' + UI.fmt.escape(src) + '"' +
+            ' data-emp-key="' + UI.fmt.escape(keys[i] || '') + '">' +
+            '<img src="' + UI.fmt.escape(src) + '" alt="立绘' + (i + 1) + '" ' +
+            'loading="lazy" decoding="async"></button>';
+        }).join('') + '</div>'
+      : '<p class="card-note">现在一张帝王立绘都没有。点下面「导入帝王图包」选一个 .json，' +
+        '或把图放进 assets/images/king 后刷新页面。</p>') +
+      '<div class="btn-row">' +
+        '<button class="btn" data-king-import-json>导入帝王图包（.json）</button>' +
+        '<button class="btn ghost" data-king-export>导出帝王图包</button>' +
+      '</div>' +
+      '<p class="card-note">手机上选不了文件夹：在电脑端点「导出帝王图包」得到 .json，' +
+      '传到手机后用「导入帝王图包」选中它即可。图只存在本机，不上传。' +
+      '导出时会自动压缩（长边 1200、WebP），导入时也会再压一轮。</p>';
 
     var m = UI.modal({ title: '更换皇帝立绘', body: body, ok: false, cancelText: '关闭' });
     m.root.addEventListener('click', function(ev){
+      var ki = ev.target.closest('[data-king-import-json]');
+      if(ki){ importKingPackJSON(m); return; }
+      var ke = ev.target.closest('[data-king-export]');
+      if(ke){ exportKingPackJSON(); return; }
       var t = ev.target.closest('[data-emp-src]');
       if(!t) return;
       QZD.state.emperorPortrait = t.getAttribute('data-emp-src');
+      QZD.state.emperorPortraitKey = t.getAttribute('data-emp-key') || '';
       QZD.stateIO.save();
       /* 直接换背景图，不重建页面 —— 更换就是更换，不闪也不加动画 */
       var ph = document.querySelector('.emperor-photo');
@@ -823,27 +749,65 @@
       m.close();
       UI.toast('皇帝立绘已更换');
     });
-  });
+  }
 
-  /* 每秒只更新数字，不重建 DOM —— 皇帝立绘因此完全不会闪 */
-  QZD.overview = {
-    tick: function(){
-      var s = QZD.state;
-      var f = document.getElementById('ov-focus');
-      if(f) f.textContent = UI.fmt.num(todayFocus());
+  /* 导出帝王图包：内建那几张也会一起打包（电脑上是用 bat 放进 king 目录的） */
+  function exportKingPackJSON(){
+    if(!QZD.userpics || !QZD.userpics.exportKingPack){ UI.toast('图包模块未加载'); return; }
+    UI.toast('正在打包帝王图包…');
+    QZD.userpics.exportKingPack(function(done, total){
+      if(done === total || done % 5 === 0) UI.toast('打包中 ' + done + '/' + total);
+    }).then(function(pack){
+      if(!pack.pics.length){ UI.toast('没有可导出的帝王立绘'); return; }
+      var blob = new Blob([JSON.stringify(pack)], { type:'application/json' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = '勤政殿-帝王图包-' + new Date().toISOString().slice(0, 10) + '.json';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function(){ URL.revokeObjectURL(url); }, 1500);
+      var mb = (blob.size / 1048576).toFixed(1);
+      var sv = Math.round((pack.savedBytes || 0) / 1048576 * 10) / 10;
+      UI.toast('已导出 ' + pack.pics.length + ' 张 · ' + mb + 'MB' +
+               (sv > 0 ? '（打包时压缩，省 ' + sv + 'MB）' : ''));
+    }).catch(function(err){ UI.toast('导出失败：' + (err && err.message || err)); });
+  }
 
-      var td = document.getElementById('ov-taskdone');
-      var bar = document.getElementById('ov-taskbar');
-      if(td || bar){
-        var ck = QZD.checkin.todayStat();
-        if(td) td.textContent = ck.done + ' / ' + ck.total;
-        if(bar) bar.style.width = ck.score + '%';
-      }
+  /* 导入帝王图包（.json）：替换本机帝王立绘，然后重开选择框 */
+  function importKingPackJSON(modal){
+    if(!QZD.userpics || !QZD.userpics.importPack){ UI.toast('图包模块未加载'); return; }
+    var inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = '.json,application/json';
+    inp.style.cssText = 'position:absolute;left:-9999px;top:-9999px;opacity:0';
+    document.body.appendChild(inp);
+    inp.addEventListener('change', function(){
+      var f = inp.files && inp.files[0]; inp.remove();
+      if(!f) return;
+      UI.toast('正在读入帝王图包…');
+      var fr = new FileReader();
+      fr.onload = function(){
+        var pack = null;
+        try{ pack = JSON.parse(String(fr.result || '')); }catch(e){ UI.toast('文件不是有效的图包 JSON'); return; }
+        QZD.userpics.importPack(pack).then(function(r){
+          if(!r || !r.ok){ UI.toast((r && r.error) || '导入失败'); return; }
+          return QZD.userpics.applyToGame().then(function(){
+            if(modal && modal.close) modal.close();
+            UI.renderPage();
+            UI.toast('帝王立绘已导入 ' + r.added + ' 张 · 只存本机' +
+                     (r.savedBytes ? '（压缩省 ' + (Math.round(r.savedBytes / 1048576 * 10) / 10) + 'MB）' : ''));
+            openEmperorPicker();
+          });
+        }).catch(function(err){ UI.toast('导入失败：' + (err && err.message || err)); });
+      };
+      fr.onerror = function(){ UI.toast('读文件失败'); };
+      fr.readAsText(f);
+    });
+    if(window.requestAnimationFrame) requestAnimationFrame(function(){ inp.click(); });
+    else setTimeout(function(){ inp.click(); }, 0);
+  }
 
-      CFG.RESOURCES.forEach(function(r){
-        var el = document.getElementById('ov-res-' + r.key);
-        if(el) el.textContent = UI.fmt.num(s.resources[r.key]);
-      });
-    }
-  };
+  /* 12-08 清理：原 QZD.overview.tick 在 render.js 里由 current === 'overview' 触发，
+     而该页面 ID 从未出现在导航中，tick 从不执行；顶栏资源数字由 refreshTopbar 更新。
+     本块已删除。 */
 })();

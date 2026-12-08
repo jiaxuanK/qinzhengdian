@@ -202,6 +202,25 @@
     g.restoreCount = 0;
     g.weekKey = weekKey();
     g.generationStart = QZD.stateIO.todayStr();
+
+    /* 2.1 代际分卷（12-06）：当前卷+1（最多3卷循环），旧卷城留版图继续纳贡；
+       营造按本代总等级折算祖制点后从0重升（祖制×2=本代上限降2，总收益不膨胀）。 */
+    var V = (QZD.config.CONQUEST && QZD.config.CONQUEST.VOLUMES) || {};
+    var maxVol = V.MAX || 1;
+    var oldVol = Math.max(1, Math.min(maxVol, Math.round(st.currentVolume || 1)));
+    var newVol = oldVol >= maxVol ? 1 : oldVol + 1;
+    st.currentVolume = newVol;
+    var hand = (QZD.works && QZD.works.handDown) ? QZD.works.handDown() : { gained:0 };
+    info.volume = newVol;
+    info.volumeName = (V.NAMES || [])[newVol - 1] || ('卷' + newVol);
+    info.zuZhiGained = hand.gained || 0;
+    /* 12-07 覆盖式祖制：涨要报、掉也要报（摆烂一代祖制归零，如实记） */
+    if(hand.gained !== 0){
+      try { QZD.stateIO.pushLog('regime', (hand.gained > 0 ? '营造有得 · 祖制 +' : '营造荒疏 · 祖制 ') +
+        hand.gained + ' 点（新代 ' + hand.zuZhi + ' 点，营造上限 ' +
+        (QZD.works.effectiveMaxLevel ? QZD.works.effectiveMaxLevel() : '?') + '级）'); } catch(e){}
+    }
+    try { QZD.stateIO.pushLog('regime', '改元 · 疆域开「' + info.volumeName + '」卷，旧土仍在版图纳贡'); } catch(e){}
     /* 2.5 遗诏生效：只在新代开局给一次性资源与叙事钩子，不碰帝阶门槛。 */
     g.lastEdict = edict.id;
     g.pendingEdict = '';

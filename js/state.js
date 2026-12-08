@@ -89,6 +89,10 @@
       bloodCodex: { seen:{}, omens:[], endings:[] },
       /* 12-02 一起练：我的成长进度 + 作品集（她的才艺走 life 系统） */
       jointPractice: { byHobby:{}, total:0 },
+      /* 12-03 妃子提醒：固定纪律 + 自定义事项，勾选按日期，lastPopupDate 每日弹一次 */
+      reminders: { checks:{}, customs:[], lastPopupDate:'' },
+      /* 12-03 知音台词：只记取句游标，避免同性格连说同一句 */
+      soul: { lastIndex:{} },
       /* 11-19 登录打卡：精确记录每日上线；累计/连续天数 + 已领里程碑 */
       login: { lastDate: '', streak: 0, total: 0, claimed: [], days: {} },
       /* 11-26 休息回执：今日歇了几次、用了多少分钟、各方法次数、回了多少安定度 */
@@ -96,6 +100,12 @@
       logs: [],
       /* M2+ 预留空壳：先建好，保证存档结构从第一版就稳定 */
       cities: [], territories: [],
+      /* 12-06 代际分卷：当前卷(1中原/2西域/3江南) + 祖制点数(上限5) */
+      currentVolume: 1, zuZhi: 0,
+      /* 12-06 M7 忠烈祠：殒身名臣名字墙（只读、不给数值） */
+      hall: [],
+      /* 12-06 城池三役：{ cityId: 0-2 } 攻坚进度（满3即拿下，转 territories）；siegeMin 累计专注分钟 */
+      siege: {}, siegeMin: 0,
       /* M3 名臣与科举：待录人才跨刷新保留，直到钦点 */
       ministers: [], keju: { candidates: [] },
       /* M4 后宫：待选秀女同样跨刷新保留 */
@@ -105,7 +115,11 @@
       bloodTalent: { dailyQinDate: '' },
       items: {},              /* 珍宝阁背包：itemId -> 数量 */
       /* 学习目标与偏好：把游戏节奏绑回真实专注 */
-      settings: { focusQuiet: true, zen: false, chronosView: 'hour', userpicsEnabled: true, hobbies: [], standingGoals: [] },
+      settings: { focusQuiet: true, zen: false, chronosView: 'hour', userpicsEnabled: true,
+                  hobbies: [], standingGoals: [], nudgeEnabled: true, nudgeInterval: 45 },
+      /* 12-03 知音提醒：只存时间戳与计数，用于控制间隔与每天上限 */
+      nudge: { lastAt: 0, lastDate: '', count: 0, level: 0,
+               visitAt: 0, snoozeUntil: 0, emptyDate: '', lastLine: '' },
       /* 11-29 闲情值：真休息攒的积累，非消耗品、不换资源，只记功不贬值 */
       leisure: { total: 0, today: 0, date: todayStr(), byHobby: {} },
       study: {
@@ -220,9 +234,27 @@
 
     if(!Array.isArray(obj.cities)) obj.cities = [];
     if(!Array.isArray(obj.territories)) obj.territories = [];
+    /* 12-06 代际分卷：旧档补卷1/祖制0；现有城归卷1不追溯 */
+    if(typeof obj.currentVolume !== 'number' || obj.currentVolume < 1 || obj.currentVolume > 3) obj.currentVolume = 1;
+    if(typeof obj.zuZhi !== 'number' || !isFinite(obj.zuZhi) || obj.zuZhi < 0) obj.zuZhi = 0;
+    /* 12-06 M7 忠烈祠：旧档补空，不追溯 */
+    if(!Array.isArray(obj.hall)) obj.hall = [];
+    /* 12-06 攻城进度：旧档补空；已克之城清掉残留进度 */
+    if(!obj.siege || typeof obj.siege !== 'object' || Array.isArray(obj.siege)) obj.siege = {};
+    if(typeof obj.siegeMin !== 'number' || !isFinite(obj.siegeMin) || obj.siegeMin < 0) obj.siegeMin = 0;
+    Object.keys(obj.siege).forEach(function(cid){
+      var owned = obj.territories.some(function(t){ return t && t.cityId === cid; });
+      if(owned || typeof obj.siege[cid] !== 'number' || obj.siege[cid] < 0) delete obj.siege[cid];
+    });
     if(!Array.isArray(obj.ministers)) obj.ministers = [];
     obj.ministers.forEach(function(m){
-      if(m && typeof m === 'object') m.fielded = !!m.fielded;
+      if(m && typeof m === 'object'){
+        m.fielded = !!m.fielded;
+        /* 12-06 M6 信三阶：旧档补 trust=0（观望），不追溯 */
+        if(typeof m.trust !== 'number' || !isFinite(m.trust) || m.trust < 0) m.trust = 0;
+        if(typeof m.trustDay !== 'string') m.trustDay = '';
+        if(typeof m.deathUsed !== 'number' || m.deathUsed < 0) m.deathUsed = 0;
+      }
     });
     if(!obj.keju || !Array.isArray(obj.keju.candidates)) obj.keju = { candidates: [] };
     if(!Array.isArray(obj.consorts)) obj.consorts = [];
@@ -308,6 +340,18 @@
         }
         if(!('dote' in c)) c.dote = (QZD.config.DOTE ? QZD.config.DOTE.INIT : 0);
         if(typeof c.rank !== 'number') c.rank = 0;   /* 位份：0 = 才人 */
+        /* 12-03 相处一句：她记住的事（最近 3 条）与当日偏好加成 */
+        if(!Array.isArray(c.memories)) c.memories = [];
+        if(typeof c.talkDate !== 'string') c.talkDate = '';
+        if(typeof c.talkBonus !== 'number') c.talkBonus = 0;
+        /* 12-04 关系门：过了哪几门、每门演过几次；改口后留下的称呼 */
+        if(!c.relation || typeof c.relation !== 'object' || Array.isArray(c.relation)){
+          c.relation = { passed:[], seen:{} };
+        }
+        if(!Array.isArray(c.relation.passed)) c.relation.passed = [];
+        if(!c.relation.seen || typeof c.relation.seen !== 'object') c.relation.seen = {};
+        if(typeof c.address !== 'string') c.address = '';
+        if(typeof c.phrase !== 'string') c.phrase = '';
 
         /* 文件夹重命名迁移：旧档 rareKey 与姿态路径改到新目录 */
         if(c.rareKey && RARE_RENAME[c.rareKey]) c.rareKey = RARE_RENAME[c.rareKey];
@@ -376,6 +420,8 @@
       var EMP = (QZD.ASSETS && QZD.ASSETS.emperor) || [];
       obj.emperorPortrait = EMP[0] || '';
     }
+    /* 12-04 帝王图包：本机导入的立绘是 blob 地址，刷新就变，只能靠 key 认回同一张 */
+    if(typeof obj.emperorPortraitKey !== 'string') obj.emperorPortraitKey = '';
     /* 11-30 每日经营流水：旧档补默认，不升 schema */
     if(!obj.fisc || typeof obj.fisc !== 'object' || Array.isArray(obj.fisc)) obj.fisc = {};
     if(!obj.fisc.history || typeof obj.fisc.history !== 'object' || Array.isArray(obj.fisc.history)) obj.fisc.history = {};
@@ -389,8 +435,20 @@
     if(!obj.settings || typeof obj.settings !== 'object') obj.settings = {};
     if(typeof obj.settings.focusQuiet !== 'boolean') obj.settings.focusQuiet = true;
     if(typeof obj.settings.userpicsEnabled !== 'boolean') obj.settings.userpicsEnabled = true;
+    /* 12-03 知音提醒：旧档补默认（开、45 分钟） */
+    if(typeof obj.settings.nudgeEnabled !== 'boolean') obj.settings.nudgeEnabled = true;
+    if([30, 45, 60, 90].indexOf(Number(obj.settings.nudgeInterval)) < 0) obj.settings.nudgeInterval = 45;
     /* 11-29 爱好谱：旧档补默认（空＝未选），不升 schemaVersion */
     if(!Array.isArray(obj.settings.hobbies)) obj.settings.hobbies = [];
+
+    /* 12-03 知音提醒状态：只补时间戳与计数，不改已有值 */
+    if(!obj.nudge || typeof obj.nudge !== 'object' || Array.isArray(obj.nudge)) obj.nudge = {};
+    ['lastAt', 'count', 'level', 'visitAt', 'snoozeUntil'].forEach(function(k){
+      if(typeof obj.nudge[k] !== 'number' || !isFinite(obj.nudge[k])) obj.nudge[k] = 0;
+    });
+    ['lastDate', 'emptyDate', 'lastLine'].forEach(function(k){
+      if(typeof obj.nudge[k] !== 'string') obj.nudge[k] = '';
+    });
 
     /* 11-29 闲情值：旧档补默认 */
     if(!obj.leisure || typeof obj.leisure !== 'object' || Array.isArray(obj.leisure)) obj.leisure = {};
@@ -703,6 +761,36 @@
     if(!obj.jointPractice.byHobby || typeof obj.jointPractice.byHobby !== 'object')
       obj.jointPractice.byHobby = {};
     if(typeof obj.jointPractice.total !== 'number') obj.jointPractice.total = 0;
+    /* 12-03 妃子提醒：旧档补空 */
+    if(!obj.reminders || typeof obj.reminders !== 'object' || Array.isArray(obj.reminders))
+      obj.reminders = { checks:{}, customs:[], lastPopupDate:'' };
+    if(!obj.reminders.checks || typeof obj.reminders.checks !== 'object' || Array.isArray(obj.reminders.checks))
+      obj.reminders.checks = {};
+    if(!Array.isArray(obj.reminders.customs)) obj.reminders.customs = [];
+    if(typeof obj.reminders.lastPopupDate !== 'string') obj.reminders.lastPopupDate = '';
+    /* 12-03 知音台词游标：旧档补空 */
+    if(!obj.soul || typeof obj.soul !== 'object' || Array.isArray(obj.soul)) obj.soul = { lastIndex:{} };
+    if(!obj.soul.lastIndex || typeof obj.soul.lastIndex !== 'object') obj.soul.lastIndex = {};
+    /* 12-03 相处一句游标：旧档补空（只存「上一句」索引，防止连着说同一句） */
+    if(!obj.talk || typeof obj.talk !== 'object' || Array.isArray(obj.talk)) obj.talk = { lastIdx:{} };
+    if(!obj.talk.lastIdx || typeof obj.talk.lastIdx !== 'object') obj.talk.lastIdx = {};
+    /* 12-04 夜话：旧档补空结构；进行中的轮次跨刷新保留 */
+    if(!obj.nighttalk || typeof obj.nighttalk !== 'object' || Array.isArray(obj.nighttalk)){
+      obj.nighttalk = {};
+    }
+    var NT = obj.nighttalk;
+    if(!Array.isArray(NT.mem)) NT.mem = [];
+    if(typeof NT.round !== 'number' || !isFinite(NT.round)) NT.round = 0;
+    if(typeof NT.count !== 'number' || !isFinite(NT.count)) NT.count = 0;
+    if(typeof NT.lastDate !== 'string') NT.lastDate = '';
+    if(typeof NT.open !== 'string') NT.open = '';
+    if(typeof NT.first !== 'string') NT.first = '';
+    if(typeof NT.emo !== 'string') NT.emo = '';
+    if(typeof NT.cid !== 'string') NT.cid = '';
+    if(typeof NT.cname !== 'string') NT.cname = '';
+    if(typeof NT.lastAt !== 'number' || !isFinite(NT.lastAt)) NT.lastAt = 0;
+    NT.mem = NT.mem.filter(function(m){ return m && typeof m === 'object' && m.text; })
+                 .slice(-(QZD.config.NIGHTALK && QZD.config.NIGHTALK.MEMORY_MAX || 5));
     /* 每日打卡：旧档没有该结构则新建；有 goals 时补齐字段 */
     if(!obj.checkin || typeof obj.checkin !== 'object') obj.checkin = {};
     var CK = obj.checkin;
@@ -963,9 +1051,24 @@
     return value;
   }
 
+  /* 12-07 省消耗：主循环每 5 秒兜底写盘，但空闲时存档根本没变。
+     fingerprint 抹掉 lastSavedAt 自身，避免「写了时间戳 → 看起来又变了」的自激循环。
+     显式 save() 仍照常写；只有定时兜底走 saveIfChanged()。 */
+  var lastFingerprint = '';
+  function fingerprint(str){
+    return String(str).replace(/"lastSavedAt":\d+/, '"lastSavedAt":0');
+  }
   function save(){
     QZD.state.meta.lastSavedAt = Date.now();
-    return writeRaw(JSON.stringify(QZD.state, stripTransient));
+    var str = JSON.stringify(QZD.state, stripTransient);
+    lastFingerprint = fingerprint(str);
+    return writeRaw(str);
+  }
+  function saveIfChanged(){
+    if(!QZD.state) return false;
+    var str = JSON.stringify(QZD.state, stripTransient);
+    if(fingerprint(str) === lastFingerprint) return false;
+    return save();
   }
 
   function load(){
@@ -1085,7 +1188,7 @@
     /* 供回归测试精确验证旧档字段兼容（纯内存归一化，不写盘） */
     normalize: normalize,
     load: load,
-    save: save,
+    save: save, saveIfChanged: saveIfChanged,
     pushLog: pushLog,
     checkDailyReset: checkDailyReset,
     rolloverCheckin: function(){ rolloverCheckin(QZD.state); },

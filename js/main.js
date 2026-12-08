@@ -20,11 +20,23 @@
   /* 后宫孕期按真实时间补算：离线期间到期的皇子立即临盆 */
   var births = QZD.harem.restore();
 
+  /* 立绘：图库改过之后，把「同一文件夹多张图」的妃子重新绑回整套姿态。
+     老档里的普通妃子只分到一张图，文件夹里的第二三张一直闲着，
+     绑回去就能像稀有妃一样点立绘切换（复用名册现成的多姿态通道）。 */
+  var posesR = QZD.harem.rebindPoses ? QZD.harem.rebindPoses() : null;
+  if(posesR && posesR.changed) QZD.stateIO.save();
+
   /* 营造产出按真实时间补算（离线封顶 8 小时） */
   var workshop = QZD.works.restore();
 
   QZD.ui.init();
   QZD.ui.refreshHeader();
+
+  /* 12-07 登录回执合并：启动期收集零散 toast（签到/营造/贡赋/国势），最后合成一条。
+     "上次收工"不进这里——它并入妃子提醒卡片。 collector 只活到启动结束。 */
+  var loginToasts = [];
+  function collectLogin(txt){ if(txt) loginToasts.push(String(txt)); }
+  if(QZD.dynasty && QZD.dynasty.setToastCollector) QZD.dynasty.setToastCollector(collectLogin);
 
   /* P0：每日首次登录弹一次内帑分配（不阻塞、可跳过） */
   if(QZD.privy) QZD.privy.onLaunch();
@@ -32,8 +44,9 @@
   /* L2：换周结算 / 在线练习点 / 回归小结 */
   if(QZD.life) QZD.life.onLaunch();
 
-  /* S1：旧档追认 + 开机情境判定（只给 toast，不弹模态窗） */
-  if(QZD.story) QZD.story.onLaunch();
+  /* S1：开机情境判定（会进剧情队列弹窗）。记录是否弹了——若弹了，登录帝王线剧情改静默只写起居注，
+     避免启动时两个剧情弹窗排队（12-07 方案B：只合剧情，功能保留）。 */
+  var storyR = QZD.story ? QZD.story.onLaunch() : null;
 
   /* 11-19 传代检查：跨周（周日24:00）自动改元继统、归档年表、周期和亲。
      须先于其他结算，让新代的帝阶/质子态就位。 */
@@ -50,7 +63,8 @@
   /* 御极纪：登录给帝王自己的剧情，与妃子线并行、共用弹窗队列 */
   if(QZD.emperorStory && loginR && loginR.ok){
     QZD.emperorStory.onEvent('login', {
-      streak: loginR.streak, total: loginR.total
+      streak: loginR.streak, total: loginR.total,
+      silent: !!(storyR && storyR.ok)   /* 开机剧情已弹窗 → 登录剧情只写起居注 */
     });
   }
 
@@ -60,9 +74,9 @@
   /* 登录打卡反馈：累登里程碑给明确 toast，普通签到给轻提示 */
   if(loginR && loginR.ok){
     if(loginR.gained){
-      QZD.ui.toast('签到 · 连登 ' + loginR.streak + ' 天 · ' + loginR.gained.text);
+      collectLogin('签到 · 连登 ' + loginR.streak + ' 天 · ' + loginR.gained.text);
     }else{
-      QZD.ui.toast('签到成功 · 连登 ' + loginR.streak + ' 天');
+      collectLogin('签到成功 · 连登 ' + loginR.streak + ' 天');
     }
   }
 
@@ -71,13 +85,22 @@
   if(restored) QZD.tick.announce(restored);
   if(births) QZD.tick.announce({ type: 'birth', births: births });
   if(workshop){
-    QZD.ui.toast('营造产出入账 · 金钱 +' + fmtDec(workshop.jinQian) +
-      ' · 国力 +' + fmtDec(workshop.guoJin));
+    collectLogin('营造 +' + fmtDec(workshop.jinQian) + '金 / +' + fmtDec(workshop.guoJin) + '国');
   }
   if(tribute){
-    QZD.ui.toast('属城贡赋入账 · 金钱 +' + fmtDec(tribute.jinQian) +
-      ' · 国力 +' + fmtDec(tribute.guoJin));
+    collectLogin('贡赋 +' + fmtDec(tribute.jinQian) + '金 / +' + fmtDec(tribute.guoJin) + '国');
   }
+  /* 12-07 启动期 toast 收集结束：合成一条登录回执（签到/营造/贡赋/国势），
+     延迟 1.2s 让弹窗先走完。"上次收工"不在这里——已并入妃子提醒卡片。 */
+  if(QZD.dynasty && QZD.dynasty.setToastCollector) QZD.dynasty.setToastCollector(null);
+  if(loginToasts.length){
+    setTimeout(function(){ QZD.ui.toast('登录回执 · ' + loginToasts.join(' / ')); }, 1200);
+  }
+
+  /* 12-03 妃子提醒：每次登录弹一次（立绘卡片 + 今日清单 + 上次收工），可跳过。
+     上次收工时刻由 reminders 卡片自己读 study.lastFocusInfo()，不单独弹 toast。 */
+  if(QZD.ui.reminders && QZD.ui.reminders.onLaunch) QZD.ui.reminders.onLaunch();
+
   QZD.tick.start();
 
   /* 页面切走时立即存档 */
@@ -99,9 +122,12 @@
     if(picsAllowed && QZD.userpics && QZD.userpics.ensureApplied){
       var applyWhenIdle = function(){
         QZD.userpics.ensureApplied().then(function(r){
+          /* 图包清空后补回来的立绘要落盘，否则下次开机又得重算 */
+          if(r && r.fixed){ QZD.stateIO.save(); }
           /* 皇后换装清单也是异步生成的（图在本机 IndexedDB）：
              应用完要补一次重绘，否则名册还停在首屏的内建默认装。 */
-          if(r && r.ok && (r.queen > 0 || r.rebound > 0) && QZD.ui && QZD.ui.renderPage){
+          if(r && (r.fixed || (r.ok && (r.queen > 0 || r.rebound > 0))) &&
+             QZD.ui && QZD.ui.renderPage){
             QZD.ui.renderPage();
           }
         }).catch(function(){});

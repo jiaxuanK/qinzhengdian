@@ -102,6 +102,36 @@
     return st.lastEnd[st.date];
   }
 
+  /* 12-07 上线提醒：取最近一次收工时刻，算距今多久（供"上次收工 X点 / 距今 Y小时"）。
+     只读 lastEnd，零常驻开销——收工时写一次、上线时读一次。 */
+  function lastFocusInfo(){
+    var st = study();
+    var last = null, lastTs = 0;
+    var ends = (st && st.lastEnd) || {};
+    for(var d in ends){
+      if(!ends.hasOwnProperty(d)) continue;
+      var e = ends[d];
+      var ts = e && (e.ts || (typeof e === 'number' ? e : 0));
+      if(ts > lastTs){ lastTs = ts; last = e; }
+    }
+    if(!lastTs) return { ok:false, text:'' };
+    var now = Date.now();
+    var gapMin = Math.max(0, Math.round((now - lastTs) / 60000));
+    var dt = new Date(lastTs);
+    var hh = ('0' + dt.getHours()).slice(-2), mm = ('0' + dt.getMinutes()).slice(-2);
+    var month = dt.getMonth() + 1, day = dt.getDate();
+    var gapTxt;
+    if(gapMin < 60) gapTxt = gapMin + ' 分钟';
+    else if(gapMin < 1440) gapTxt = Math.floor(gapMin / 60) + ' 小时' + (gapMin % 60 ? ' ' + (gapMin % 60) + ' 分' : '');
+    else gapTxt = Math.floor(gapMin / 1440) + ' 天' + (Math.floor(gapMin / 60) % 24 ? ' ' + (Math.floor(gapMin / 60) % 24) + ' 小时' : '');
+    return {
+      ok: true, ts: lastTs, gapMin: gapMin,
+      at: month + '/' + day + ' ' + hh + ':' + mm,
+      hour: hh, min: mm, gapText: gapTxt,
+      text: '上次收工 ' + month + '/' + day + ' ' + hh + ':' + mm + ' · 距今 ' + gapTxt
+    };
+  }
+
   /* 记录专注分钟（每秒钟级调用，不写日志、不存档，由调用方统一保存）
      subjectId：本次专注归属的课题，缺省归入「未分类」 */
   function addMinutesSilent(min, subjectId){
@@ -489,6 +519,7 @@
     addJointMinutes: addJointMinutes,
     bumpSession: bumpSession,
     dayMinutes: dayMinutes,
+    lastFocusInfo: lastFocusInfo,
     isMet: isMet,
     multiplier: multiplier,
     streak: streak,

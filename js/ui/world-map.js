@@ -14,6 +14,8 @@
   var API = {};
   var IMG = 'assets/elements/';
   var ROYAL = '#3E6B5C';  /* 王师色：已克属地改这个色（七雄背景不用"清"） */
+  /* 12-06 代际分卷：当前查看的卷（可切回旧卷看旧土）；默认跟随 state.currentVolume */
+  var viewVolume = 0;   /* 0 = 跟随当前卷 */
 
   /* 元素图可用性探测（复用 realm-map 的探测，避免重复加载图片） */
   function has(k){
@@ -37,9 +39,38 @@
     }
     return null;
   }
-  function posOf(cityId){
-    var P = (Q.config.CONQUEST.HEGEMONY || {}).CITY_POS || {};
-    return P[cityId] || [400,100];
+  function currentViewVolume(){
+    var cv = (Q.state && Q.state.currentVolume) || 1;
+    return viewVolume || cv;
+  }
+  function totalCityCount(){
+    var C = Q.config.CONQUEST || {}, V = C.VOLUMES || {};
+    return (C.CITIES || []).length + (V.v2 || []).length + (V.v3 || []).length;
+  }
+  /* 卷切换标签：已开卷（≤当前卷）可切回看旧土；未开卷灰显 */
+  function volumeTabs(){
+    var V = (Q.config.CONQUEST || {}).VOLUMES || {};
+    var cv = (Q.state && Q.state.currentVolume) || 1;
+    var vv = currentViewVolume();
+    return '<div class="wm-vtabs">' + (V.NAMES || []).map(function(name, i){
+      var v = i + 1;
+      var open = v <= cv;
+      return '<button class="wm-vtab' + (v === vv ? ' active' : '') + (open ? '' : ' locked') + '"' +
+        ' data-wvol="' + v + '"' + (open ? '' : ' disabled') + '>' + name + (open ? '' : ' · 未开') + '</button>';
+    }).join('') + '</div>';
+  }
+  function posOf(cityId, vol){
+    var C = Q.config.CONQUEST || {};
+    var P = (C.HEGEMONY || {}).CITY_POS || {};
+    if(P[cityId]) return P[cityId];                 /* 卷1坐标写死 */
+    var V = C.VOLUMES || {};
+    var v = vol || currentViewVolume();
+    var list = v === 2 ? V.v2 : (v === 3 ? V.v3 : null);
+    var order = V.POS_ORDER || [];
+    if(list){
+      for(var i=0;i<list.length;i++) if(list[i].id === cityId) return order[i] || [400,100];
+    }
+    return [400,100];
   }
 
   /* 正六边形顶点（pointy-top）：给出中心与半径，返回 points 字符串 */
@@ -55,12 +86,15 @@
 
   /* 六边形属地：同色=同国，已克改王师色；中心图标+城名 */
   function hexCells(){
-    var C = (Q.config.CONQUEST || {}).CITIES || [];
-    var H_ = (Q.config.CONQUEST || {}).HEGEMONY || {};
+    var C = Q.config.CONQUEST || {};
+    var V = C.VOLUMES || {};
+    var v = currentViewVolume();
+    var list = v === 1 ? (C.CITIES || []) : (v === 2 ? (V.v2 || []) : (V.v3 || []));
+    var H_ = C.HEGEMONY || {};
     var size = H_.HEX_SIZE || 58;
     var out = '';
-    C.forEach(function(city){
-      var p = posOf(city.id);
+    list.forEach(function(city){
+      var p = posOf(city.id, v);
       var r = rivalOfCity(city.id);
       var isOwned = owned(city.id);
       var color = isOwned ? ROYAL : ((r && r.color) || '#8F6BB8');
@@ -84,6 +118,16 @@
         '" text-anchor="middle" font-size="13" font-family="serif" font-weight="bold" ' +
         'fill="#2B2A26" stroke="#F6F2E8" stroke-width="2.5" paint-order="stroke">' +
         city.name + '</text>';
+      /* 12-06 三役攻坚进度：未克城显示 0/3~2/3，让每天推进看得见 */
+      if(!isOwned && Q.conquest && Q.conquest.siegeStage){
+        var stg = Q.conquest.siegeStage(city.id);
+        if(stg > 0){
+          out += '<text x="' + p[0] + '" y="' + (p[1] + 31) +
+            '" text-anchor="middle" font-size="10" font-family="serif" ' +
+            'fill="' + ROYAL + '" stroke="#F6F2E8" stroke-width="2" paint-order="stroke">' +
+            '攻坚 ' + stg + '/3</text>';
+        }
+      }
       /* 国名小旗（四列上方）或文字角标 */
       if(r){
         out += '<text x="' + (p[0] + size*0.62) + '" y="' + (p[1] - size*0.5) +
@@ -164,6 +208,7 @@
     return '<section class="card world-map-card">' +
       '<div class="card-head"><span class="card-title">山 河 形 势</span>' +
         '<span class="card-note">六边形属地 · 同色同国 · 攻占即易色</span></div>' +
+      volumeTabs() +
       '<div class="wm-canvas">' +
         '<svg class="wm-overlay" viewBox="' + view + '" preserveAspectRatio="xMidYMid meet">' +
           '<rect x="0" y="0" width="860" height="400" fill="#EFE9D8"/>' +
@@ -173,7 +218,7 @@
       legend() +
       '<div class="wm-stats">' +
         '<span>战力 <b>' + power + '</b></span>' +
-        '<span>属城 <b>' + ownedN + '/' + (C.CITIES || []).length + '</b></span>' +
+        '<span>属城 <b>' + ownedN + '/' + totalCityCount() + '</b></span>' +
         '<span>贡赋 金 <b>+' + (totals.jinQian || 0).toFixed(2) + '</b>/分</span>' +
         '<span>国 <b>+' + (totals.guoJin || 0).toFixed(2) + '</b>/分</span>' +
       '</div>' +
@@ -183,12 +228,30 @@
     '</section>';
   }
 
+  /* 12-06 卷切换：点击已开卷标签 → 重渲染；未开卷 disabled 不触发 */
+  API.setViewVolume = function(v){
+    var cv = (Q.state && Q.state.currentVolume) || 1;
+    var n = Math.max(1, Math.min(cv, Math.round(v) || 1));
+    viewVolume = n;
+    if(Q.ui && Q.ui.onStateChanged) Q.ui.onStateChanged();
+    return n;
+  };
+  if(Q.ui && Q.ui.onClick){
+    /* 若宿主提供统一 click 注册，挂这里；否则靠下面全局监听 */
+  }
+  document.addEventListener('click', function(e){
+    var btn = e.target && e.target.closest && e.target.closest('[data-wvol]');
+    if(!btn || btn.disabled) return;
+    API.setViewVolume(parseInt(btn.getAttribute('data-wvol'), 10));
+  });
+
   API.render = render;
   API.hexCells = hexCells;
   API.hexPoints = hexPoints;
   API.bonusTable = bonusTable;
   API.legend = legend;
   API.rivalOfCity = rivalOfCity;
+  API.volumeTabs = volumeTabs;
   Q.worldMap = API;
   if(Q.ui) Q.ui.worldMap = API;
 })();

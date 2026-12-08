@@ -252,6 +252,9 @@
     /* 11-21 升级6：周主线复盘评语 */
     var review = mainlineReview(c);
     if(review) L.push('· ' + review);
+    /* 12-07 周报末尾一句励志语（署名随句，不额外弹窗） */
+    var q = (QZD.quote && QZD.quote.text) ? QZD.quote.text('WEEKLY', { key:'weekly' }) : '';
+    if(q){ L.push(''); L.push('（本周一句）' + q); }
     return L.join('\n');
   }
 

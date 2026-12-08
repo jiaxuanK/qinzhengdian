@@ -155,9 +155,14 @@
         (1 + this.worksPowerBonus()) * (1 + buff);
     },
 
-    /* 出征军费（国力） */
+    /* 出征军费（国力）
+       12-06：坚城（守备≥500）享折扣——坚城单价本就高，再叠全额军费会永远打不动；
+       折扣让坚城"重但可攒"，普通城仍是全额（有攻克重量）。 */
     marchCost: function(city){
-      return Math.ceil((city.defense || 0) * C.COST_RATIO);
+      var def = city.defense || 0;
+      var siege = (C.SIEGE || {});
+      var mult = (def >= (siege.HARD_DEFENSE || 500)) ? (siege.HARD_COST_MULT || 0.75) : 1;
+      return Math.ceil(def * C.COST_RATIO * mult);
     },
 
     /* 破城返还国力 */
@@ -173,14 +178,25 @@
       return (w && w.levels) ? w.levels : {};
     },
 
-    /* 营造产出（每分钟），按等级线性累加 */
+    /* 12-06 祖制等效等级：每点祖制补回被扣的2级上限收益，满级总收益恒定不膨胀。
+       后代少升10级（省钱省事）但满级产出与祖制0相同——祖制是"传承的捷径"，不是变弱。 */
+    zuZhiBonusLevels: function(){
+      var W = QZD.config.WORKS || {}, Z = W.ZUZHI || {};
+      if(Z.ENABLED === false) return 0;
+      var z = Math.max(0, Math.round((QZD.state && QZD.state.zuZhi) || 0));
+      return z * (Z.MAX_LEVEL_COST || 2);
+    },
+
+    /* 营造产出（每分钟），按等级线性累加；祖制等效等级计入 */
     worksPerMinute: function(){
       var W = QZD.config.WORKS;
       var levels = this.worksLevels();
+      var bonus = this.zuZhiBonusLevels();
       var out = { jinQian: 0, guoJin: 0 };
       W.ITEMS.forEach(function(item){
-        var lv = levels[item.id] || 0;
-        if(!lv) return;
+        var realLv = levels[item.id] || 0;
+        if(!realLv) return;                       /* 未建工程不吃祖制加成 */
+        var lv = realLv + bonus;
         var e = item.effect || {};
         out.jinQian += (e.jinQianPerMin || 0) * lv;
         out.guoJin += (e.guoJinPerMin || 0) * lv;
@@ -188,26 +204,28 @@
       return out;
     },
 
-    /* 营造带来的贡赋加成（分数，如 0.03 = +3%） */
+    /* 营造带来的贡赋加成（分数，如 0.03 = +3%）；祖制等效等级计入 */
     worksTributeBonus: function(){
       var W = QZD.config.WORKS;
       var levels = this.worksLevels();
+      var bonus = this.zuZhiBonusLevels();
       var sum = 0;
       W.ITEMS.forEach(function(item){
-        var lv = levels[item.id] || 0;
-        if(lv && item.effect && item.effect.tributePct) sum += item.effect.tributePct * lv;
+        var realLv = levels[item.id] || 0;
+        if(realLv && item.effect && item.effect.tributePct) sum += item.effect.tributePct * (realLv + bonus);
       });
       return sum;
     },
 
-    /* 营造带来的战力加成（分数） */
+    /* 营造带来的战力加成（分数）；祖制等效等级计入 */
     worksPowerBonus: function(){
       var W = QZD.config.WORKS;
       var levels = this.worksLevels();
+      var bonus = this.zuZhiBonusLevels();
       var sum = 0;
       W.ITEMS.forEach(function(item){
-        var lv = levels[item.id] || 0;
-        if(lv && item.effect && item.effect.powerPct) sum += item.effect.powerPct * lv;
+        var realLv = levels[item.id] || 0;
+        if(realLv && item.effect && item.effect.powerPct) sum += item.effect.powerPct * (realLv + bonus);
       });
       return sum;
     },

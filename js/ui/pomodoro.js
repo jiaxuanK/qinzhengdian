@@ -972,16 +972,61 @@
     return bank[Math.floor(Math.random() * bank.length)];
   }
 
+  /* 12-08 收工三问自定义项：存 state.plan.wrapupPresets，下次可直接点 */
+  function wrapupPresets(){
+    if(!QZD.state.plan || typeof QZD.state.plan !== 'object') QZD.state.plan = {};
+    var p = QZD.state.plan;
+    if(!p.wrapupPresets || typeof p.wrapupPresets !== 'object') p.wrapupPresets = {};
+    return p.wrapupPresets;
+  }
+  function wrapupOptions(k){
+    var base = (CFG.WRAPUP_OPTIONS && CFG.WRAPUP_OPTIONS[k]) || [];
+    var custom = wrapupPresets()[k] || [];
+    var seen = {}, out = [];
+    (base.concat(custom)).forEach(function(v){
+      v = String(v || '').trim().slice(0, 20);
+      if(v && !seen[v]){ seen[v] = 1; out.push(v); }
+    });
+    return out;
+  }
+
   /* 收工后记一句「本次进展」：进周报「本周进展」；可跳过。
      after：弹窗关闭（保存/跳过/点遮罩）后的回调 —— 12-01 起用于接着拉休息层，
-     保证「进展速记」与「微休息」两个弹层不同时叠在屏幕上。 */
+     保证「进展速记」与「微休息」两个弹层不同时叠在屏幕上。
+     12-08：三问改为点选 + 自定义，省去每次手填。 */
   function promptProgress(res, after){
     if(!QZD.plan || !QZD.plan.addProgress){ if(after) after(); return; }
     var imp = imperialLine();
     var isJoint = !!(res.jointResult);
-    UI.modal({
+    /* 12-07 收工语录：23 点后走深夜场景，其余走收工场景 */
+    var qScene = (new Date().getHours() >= 23) ? 'LATE' : 'WRAP';
+    var qHtml = (QZD.quote && QZD.quote.html) ? QZD.quote.html(qScene, { key:'wrapup' }) : '';
+
+    /* 三项点选状态：degree 单选，block/next 多选 */
+    var picked = { degree:'', block:[], next:[] };
+    function chipRow(k, label){
+      var opts = wrapupOptions(k);
+      return '<div class="wu-row" data-wu-row="' + k + '"><label>' + label + '</label><div class="wu-chips">' +
+        opts.map(function(v, i){
+          return '<button type="button" class="chip sm wu-chip" data-wu-key="' + k +
+            '" data-wu-i="' + i + '">' + UI.fmt.escape(v) + '</button>';
+        }).join('') +
+        '<button type="button" class="chip sm wu-add" data-wu-add="' + k + '">＋ 自己写</button>' +
+        '</div></div>';
+    }
+    function reflect(){
+      var map = { degree:'pomo-degree', block:'pomo-block', next:'pomo-next' };
+      Object.keys(map).forEach(function(k){
+        var el = document.getElementById(map[k]);
+        if(!el) return;
+        var v = k === 'degree' ? picked.degree : picked[k].join('、');
+        if(el.value !== v) el.value = v;
+      });
+    }
+
+    var m = UI.modal({
       title: isJoint ? '一同练 · 记下成果' : '本次进展',
-      body: (imp ? '<p class="imperial">御批：' + imp + '</p>' : '') +
+      body: (imp ? '<p class="imperial">御批：' + imp + '</p>' : '') + qHtml +
         '<p class="card-note">' +
           (isJoint
             ? '这 ' + Math.round(res.minutes) + ' 分你们一同练的，留一句成果（可跳过）。收入作品集。'
@@ -992,43 +1037,128 @@
             ? 'placeholder="如：把窗外的雨写进了日记"'
             : 'placeholder="如：CPW 电极宽度扫到 40μm，50Ω 出现在 1.8mm 附近"') +
           '></textarea></div>' +
-        '<p class="card-note" style="margin:10px 0 4px">收工三问 · 可只填一项，也可全跳过</p>' +
-        '<div class="field"><input id="pomo-degree" maxlength="12" placeholder="完成度：顺畅 / 一般 / 卡住"></div>' +
-        '<div class="field"><input id="pomo-block" maxlength="120" placeholder="卡点：这次卡在哪？"></div>' +
-        '<div class="field"><input id="pomo-next" maxlength="120" placeholder="下一步：下次先做什么？"></div>',
+        '<p class="card-note" style="margin:10px 0 6px">收工三问 · 点一下即可，可全跳过；「＋ 自己写」的选项会记住</p>' +
+        '<div class="wu-grid">' +
+          chipRow('degree', '完成度') +
+          chipRow('block', '卡点') +
+          chipRow('next', '下一步') +
+        '</div>' +
+        '<input type="hidden" id="pomo-degree"><input type="hidden" id="pomo-block">' +
+        '<input type="hidden" id="pomo-next">' +
+        /* 12-08 收工分流：继续 / 休息一下 */
+        '<div class="wu-next">' +
+          '<button type="button" class="btn primary" data-wrap-next="continue">▸ 继续专注 · 选一折或新建</button>' +
+          '<button type="button" class="btn ghost" data-wrap-next="rest">☾ 休息一下 · 5 分钟后提醒我</button>' +
+        '</div>',
       ok: true,
       okText: '保存',
       cancelText: '跳过',
-      onOk: function(){
-        var el = document.getElementById('pomo-progress');
-        var text = el ? String(el.value || '').trim() : '';
-        if(text){
-          QZD.plan.addProgress({
-            text: text,
-            minutes: res.minutes,
-            memorialId: res.memorialId || null,
-            title: res.title || ''
-          });
-          /* 12-02 一起练：把这句成果补进作品集（进度/她的才艺已在收工时记） */
-          if(res.jointResult && QZD.jointPractice && QZD.jointPractice.addWork)
-            QZD.jointPractice.addWork(res.jointResult.hobbyId, text);
-          UI.toast(res.jointResult ? '成果已收入作品集' : '进展已记录');
-        }
-        /* 收工三问：只沉淀经验，不触发任何资源/安定度奖励。 */
-        function wrapVal(id){
-          var w = document.getElementById(id);
-          return w ? String(w.value || '').trim() : '';
-        }
-        if(QZD.plan && QZD.plan.addWrapup) QZD.plan.addWrapup({
-          degree: wrapVal('pomo-degree'), block: wrapVal('pomo-block'), next: wrapVal('pomo-next'),
-          minutes: res.minutes, memorialId: res.memorialId || null, title: res.title || '',
-          companionId: res.companionId || null
-        });
-        UI.onStateChanged();
-        if(after) after();
-      },
+      onOk: function(){ saveProgress(); if(after) after(); },
       onCancel: function(){ if(after) after(); }
     });
+
+    /* 保存进展 + 三问（保存/继续/休息三条路径共用） */
+    function saveProgress(){
+      var el = document.getElementById('pomo-progress');
+      var text = el ? String(el.value || '').trim() : '';
+      if(text){
+        QZD.plan.addProgress({
+          text: text, minutes: res.minutes,
+          memorialId: res.memorialId || null, title: res.title || ''
+        });
+        if(res.jointResult && QZD.jointPractice && QZD.jointPractice.addWork)
+          QZD.jointPractice.addWork(res.jointResult.hobbyId, text);
+        UI.toast(res.jointResult ? '成果已收入作品集' : '进展已记录');
+      }
+      function wrapVal(id){
+        var w = document.getElementById(id);
+        return w ? String(w.value || '').trim() : '';
+      }
+      if(QZD.plan && QZD.plan.addWrapup) QZD.plan.addWrapup({
+        degree: wrapVal('pomo-degree'), block: wrapVal('pomo-block'), next: wrapVal('pomo-next'),
+        minutes: res.minutes, memorialId: res.memorialId || null, title: res.title || '',
+        companionId: res.companionId || null
+      });
+      UI.onStateChanged();
+    }
+
+    /* 点选事件：委托在弹窗根节点上 */
+    var root = m && m.root;
+    if(!root) return;
+    root.addEventListener('click', function(e){
+      var t = e.target;
+      var chip = t.closest && t.closest('[data-wu-chip],[data-wu-key]');
+      if(chip && chip.classList.contains('wu-chip')){
+        var k = chip.getAttribute('data-wu-key');
+        var v = wrapupOptions(k)[Number(chip.getAttribute('data-wu-i'))];
+        if(!v) return;
+        if(k === 'degree'){
+          picked.degree = (picked.degree === v) ? '' : v;
+          var row = chip.parentNode;
+          var sibs = row.querySelectorAll('[data-wu-key="degree"]');
+          for(var i = 0; i < sibs.length; i++) sibs[i].classList.remove('on');
+          if(picked.degree) chip.classList.add('on');
+        }else{
+          var arr = picked[k], at = arr.indexOf(v);
+          if(at >= 0){ arr.splice(at, 1); chip.classList.remove('on'); }
+          else { arr.push(v); chip.classList.add('on'); }
+        }
+        reflect();
+        return;
+      }
+      var addBtn = t.closest && t.closest('[data-wu-add]');
+      if(addBtn){ addCustom(addBtn.getAttribute('data-wu-add')); return; }
+
+      /* 12-08 收工分流：继续专注 / 休息一下 */
+      var nextBtn = t.closest && t.closest('[data-wrap-next]');
+      if(nextBtn){
+        var choice = nextBtn.getAttribute('data-wrap-next');
+        saveProgress();
+        /* 不走 after（它会在 restDue 时自动开休息层），两条分支各自决定下一步 */
+        m.close();
+        if(choice === 'continue'){
+          /* 去奏折页：列出批阅中的折，页内可点选或新建 */
+          UI.show('memorials');
+        }else if(choice === 'rest'){
+          /* 5 分钟后右下角提醒；同时开休息层 */
+          if(QZD.nudge && QZD.nudge.scheduleRest) QZD.nudge.scheduleRest();
+          if(QZD.ui.rest && QZD.ui.rest.open){
+            var suggest = (QZD.rest && QZD.rest.suggestMethod) ? QZD.rest.suggestMethod() : null;
+            QZD.ui.rest.open({ method: suggest || 'breath', trigger:'manual', event:res });
+          }
+        }
+        return;
+      }
+    });
+
+    function addCustom(k){
+      var label = window.prompt('自己写一个' + ({ degree:'完成度', block:'卡点', next:'下一步' }[k]) + '（20 字内）', '');
+      if(label == null) return;
+      var v = String(label).trim().slice(0, 20);
+      if(!v) return;
+      var presets = wrapupPresets();
+      if(!Array.isArray(presets[k])) presets[k] = [];
+      var max = (CFG.WRAPUP_OPTIONS && CFG.WRAPUP_OPTIONS.MAX_CUSTOM) || 12;
+      if(presets[k].indexOf(v) < 0 && wrapupOptions(k).indexOf(v) < 0){
+        presets[k].push(v);
+        while(presets[k].length > max) presets[k].shift();
+      }
+      if(k === 'degree') picked.degree = v;
+      else if(picked[k].indexOf(v) < 0) picked[k].push(v);
+      /* 重建该行 chips */
+      var oldRow = root.querySelector('[data-wu-row="' + k + '"] .wu-chips');
+      if(oldRow){
+        var opts = wrapupOptions(k);
+        oldRow.innerHTML = opts.map(function(o, i){
+          var on = (k === 'degree' ? picked.degree === o : picked[k].indexOf(o) >= 0);
+          return '<button type="button" class="chip sm wu-chip' + (on ? ' on' : '') +
+            '" data-wu-key="' + k + '" data-wu-i="' + i + '">' + UI.fmt.escape(o) + '</button>';
+        }).join('') +
+          '<button type="button" class="chip sm wu-add" data-wu-add="' + k + '">＋ 自己写</button>';
+      }
+      reflect();
+      if(QZD.stateIO && QZD.stateIO.save) QZD.stateIO.save();
+    }
   }
 
   /* 页面上的「开始批阅 / 继续」按钮 */

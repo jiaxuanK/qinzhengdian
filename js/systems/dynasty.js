@@ -77,8 +77,13 @@
     return levelIndex(id) >= levelIndex(min);
   }
 
+  /* 12-07 登录回执合并：启动期 main.js 注入 collector，把国势 toast 收进一条统一回执。
+     非启动期 collector 为 null，行为不变。 */
+  var toastCollector = null;
+  function setToastCollector(fn){ toastCollector = typeof fn === 'function' ? fn : null; }
   function toast(txt){
     if(quiet()) return;
+    if(toastCollector){ toastCollector(txt); return; }
     if(QZD.ui && QZD.ui.toast) QZD.ui.toast(txt);
   }
   function log(txt){ if(QZD.stateIO && QZD.stateIO.pushLog) QZD.stateIO.pushLog('dynasty', txt); }
@@ -574,6 +579,7 @@
 
   QZD.dynasty = {
     onLaunch: onLaunch, settle: settle,
+    setToastCollector: setToastCollector,
     onFocusEnd: onFocusEnd, onCheckinDone: onCheckinDone, onMemorialDone: onMemorialDone,
     onRestDone: onRestDone,
     /* 11-26：定档层对外暴露（进度条/提示要用「今天落在哪档」） */

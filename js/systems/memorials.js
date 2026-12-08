@@ -457,7 +457,7 @@
     },
 
     /* 手动办结（不再按目标时长自动办结） */
-    finish: function(id){
+    finish: function(id, resultText){
       var m = find(id);
       if(!m) return { ok: false, error: '奏折不存在' };
       if(m.status === 'banjie') return { ok: false, error: '奏折已办结' };
@@ -467,10 +467,23 @@
       m.status = 'banjie';
       m.finishedAt = Date.now();
       m.updatedAt = m.finishedAt;
+      /* 12-03 封稿：把这一版的开始/封稿时刻、专注分钟、成果记成版本。
+         resultText 由调用方（办结弹窗）传入，缺省用标题。 */
+      if(QZD.versions && QZD.versions.seal){
+        try { QZD.versions.seal(m, resultText); } catch(e){}
+      }
       this.flash.id = m.id;
       this.flash.until = m.finishedAt + 1500;
       QZD.stateIO.pushLog('memorial', '奏折办结：' + m.title + ' · 累计专注 ' +
         Math.round(m.focusMin || 0) + ' 分 / ' + (m.sessions || 0) + ' 次');
+      /* 12-07 办结联动（原写在 tick.js 的 finishedMemorial 死分支里，从未触发，
+         现移到唯一办结入口，手动办结/收工自动办结都走这里）：
+         F1 国势回补 + 知音"嫌烦"清零 + 帝王线剧情入口 + 提示音。 */
+      if(QZD.ui && QZD.ui.beat && QZD.ui.beat.cue){ try { QZD.ui.beat.cue('memorial'); } catch(e){} }
+      if(QZD.dynasty && QZD.dynasty.onMemorialDone){ try { QZD.dynasty.onMemorialDone(); } catch(e){} }
+      if(QZD.nudge && QZD.nudge.onMemorialDone){ try { QZD.nudge.onMemorialDone(); } catch(e){} }
+      if(QZD.emperorStory)
+        QZD.emperorStory.onEvent('memorial', { memorialId: m.id });
       /* 11-29 超额判定入口 B：办结后若当日≥8h 且奏折全清 → 判超额。
          与收工入口共用 study.checkOvertime（内部 6h 窗口去重），不会重复发。 */
       var overtimeBonus = null;

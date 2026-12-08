@@ -42,7 +42,8 @@
     im.src = cfg().BASE || 'assets/works/treasure.jpg';
   }
 
-  /* 每格：盖住图上价格签，写真实名字/价格/持有 + 购买按钮 */
+  /* 每格：盖住图上价格签，写真实名字/功效/价格/持有 + 购买按钮。
+     功效直接印在签上（一行小字）；点整格再看详细说明（可赏谁 + 上限）。 */
   function cellOf(it, i){
     var cells = cfg().CELLS || [];
     var p = cells[i] || { x:540, y:300 };
@@ -50,13 +51,15 @@
     var owned = Q.treasury.count(it.id);
     var can = money() + 1e-9 >= price;
     var esc = (Q.ui && Q.ui.fmt && Q.ui.fmt.escape) || function(s){ return String(s||''); };
-    var w = 172, h = 60;   /* 无字图：小签放隔板下，不遮物品 */
+    var w = 172, h = 78;   /* 多一行功效：小签放隔板下，不遮物品 */
     var x = p.x - w/2, y = p.y - h/2;
-    return '<g class="tg-cell" data-tg="' + esc(it.id) + '">' +
+    return '<g class="tg-cell" data-tg="' + esc(it.id) + '" data-tg-info="' + esc(it.id) + '"' +
+      ' title="' + esc(it.desc || '') + '">' +
       '<foreignObject x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '">' +
         '<div xmlns="http://www.w3.org/1999/xhtml" class="tg-label">' +
           '<div class="tg-name">' + esc(it.name) +
             (owned ? ' <span class="tg-owned">×' + owned + '</span>' : '') + '</div>' +
+          '<div class="tg-effect">' + esc(it.desc || '') + '</div>' +
           '<div class="tg-foot"><span class="tg-price">金 ' + price +
             (price !== it.price ? ' <b class="penalty-tag">×2</b>' : '') + '</span>' +
             '<button class="btn primary sm" data-buy-item="' + esc(it.id) + '"' +
@@ -64,6 +67,33 @@
         '</div>' +
       '</foreignObject>' +
     '</g>';
+  }
+
+  /* 点物品看功效详情：购买按钮不触发（交给 treasure.js 处理） */
+  function showInfo(id){
+    var it = Q.treasury.itemById(id);
+    if(!it || !Q.ui || !Q.ui.modal) return;
+    var esc = (Q.ui.fmt && Q.ui.fmt.escape) || function(s){ return String(s||''); };
+    var receivers = Q.treasury.receiversOf(it);
+    var who = receivers.length
+      ? receivers.slice(0, 6).map(function(x){ return esc(x.name); }).join('、') +
+        (receivers.length > 6 ? ' 等 ' + receivers.length + ' 人' : '')
+      : '暂无可赏对象';
+    var body = '<p style="margin:0 0 8px">' + esc(it.desc || '暂无说明') + '</p>' +
+      '<p class="card-note">售价 金 ' + Q.treasury.priceOf(it) +
+        ' · 持有 ×' + Q.treasury.count(it.id) + '</p>' +
+      '<p class="card-note">可赏：' + who + '</p>' +
+      '<p class="card-note">在我的珍藏里点「使用」即可赏赐或自服。</p>';
+    Q.ui.modal({ title: it.name + ' · 功效', body: body, ok:false, cancelText:'知道了' });
+  }
+
+  if(typeof document !== 'undefined' && document.addEventListener){
+    document.addEventListener('click', function(e){
+      if(!e.target || !e.target.closest) return;
+      if(e.target.closest('[data-buy-item]')) return;   /* 购买按钮优先，不弹功效 */
+      var el = e.target.closest('[data-tg-info]');
+      if(el) showInfo(el.getAttribute('data-tg-info'));
+    });
   }
 
   function render(){

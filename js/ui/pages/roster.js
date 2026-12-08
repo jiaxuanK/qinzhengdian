@@ -13,7 +13,8 @@
   var TABS = [
     { id: 'ministers', name: '名臣' },
     { id: 'consorts',  name: '妃嫔' },
-    { id: 'princes',   name: '皇子' }
+    { id: 'princes',   name: '皇子' },
+    { id: 'hall',      name: '忠烈祠' }
   ];
 
   var activeTab = 'ministers';
@@ -123,7 +124,7 @@
     var dm = QZD.ministers.dayModifier ? QZD.ministers.dayModifier() : { war:1, gov:1, note:'' };
     var eff = QZD.ministers.effective ? QZD.ministers.effective(m) : m;
     var mod = (Math.abs(dm.war - 1) > 1e-6 || Math.abs(dm.gov - 1) > 1e-6)
-      ? '<div class="talent-daymod">今日 · 用兵 ×' + dm.war + ' 理政 ×' + dm.gov +
+      ? '<div class="talent-daymod">今日 兵×' + dm.war + ' 政×' + dm.gov +
         (dm.note ? ' · ' + UI.fmt.escape(dm.note) : '') + '</div>' : '';
 
     return '<div class="talent-card' + (m.fielded ? ' fielded' : '') + '">' +
@@ -162,7 +163,7 @@
       '<div class="card-head"><span class="card-title">在朝名臣</span>' +
       '<span class="card-note">共 ' + list.length + ' 人 · 上阵 ' +
         QZD.ministers.fieldedCount() + ' / ' + M.FIELD_SLOTS + '</span></div>' +
-      '<div class="talent-list">' + list.map(ministerCard).join('') + '</div>' +
+      '<div class="talent-list minister-list">' + list.map(ministerCard).join('') + '</div>' +
     '</section>';
   }
 
@@ -189,13 +190,23 @@
   function selectionPanel(){
     var jin = QZD.state.resources.jinQian;
     var G = QZD.config.GACHA || {};
+    /* 12-06 选秀收工后解锁：今日专注达标才开放，用剩余资源；玩家自己抽、自己挑，不自动 */
+    var st = (QZD.state && QZD.state.study) || {};
+    var target = (QZD.dynasty && QZD.dynasty.targetFor)
+      ? QZD.dynasty.targetFor(QZD.stateIO.todayStr()) : 600;
+    var workDone = (st.doneMin || 0) + 1e-9 >= target;
+    var lockReason = workDone ? '' : '今日专注达标后解锁（收工用余资自选）';
     var single = QZD.harem.gachaCost(1);
     var ten = QZD.harem.gachaCost(10);
     var pRare = Math.round((G.P_RARE != null ? G.P_RARE : 0.06) * 100);
     var pUnc = Math.round((G.P_UNCOMMON != null ? G.P_UNCOMMON : 0.28) * 100);
     var pCom = Math.max(0, 100 - pRare - pUnc);
-    var singleReason = jin + 1e-9 < single ? '金钱不足（需 ' + single + '）' : '';
-    var tenReason = jin + 1e-9 < ten ? '金钱不足（需 ' + ten + '）' : '';
+    /* 12-06 选秀只用余量：可用 = 现有金 - 自动保障金 */
+    var reserve = (QZD.config.WORKS && QZD.config.WORKS.MANUAL_RESERVE) || {};
+    var floor = reserve.jinQian || 0;
+    var usable = Math.max(0, jin - floor);
+    var singleReason = usable + 1e-9 < single ? '可用余资不足（需 ' + single + '，自动留 ' + floor + '）' : '';
+    var tenReason = usable + 1e-9 < ten ? '可用余资不足（需 ' + ten + '，自动留 ' + floor + '）' : '';
     /* 11-19 消费倍率透明：明确显示"打卡 X% · 消费 ×N"，把隐形倍率变成看得懂的规则 */
     var ckScore = QZD.checkin && QZD.checkin.todayStat ? QZD.checkin.todayStat().score : 100;
     var costMult = QZD.study && QZD.study.multiplier ? QZD.study.multiplier() : 1;
@@ -209,6 +220,8 @@
 
     return '<section class="card">' +
       '<div class="card-head"><span class="card-title">选秀</span></div>' +
+      '<p class="card-note" style="margin:2px 0 6px">可用余资 <b>' + Math.round(usable) + '</b> 金（国库 ' +
+        Math.round(jin) + '，为明日自动营造留 ' + floor + '）</p>' +
       picHint +
       /* 两条注释合并到标题下方一行，避免手机端拆成两段换行 */
       '<p class="card-note" style="margin:2px 0 6px">单抽 ' + single + ' 金 · 十连 ' + ten +
@@ -222,11 +235,12 @@
       '</div>' +
       '<p class="card-note" style="margin-top:6px">绝色取稀世立绘（三维 90–120，动态 / 多姿态）；' +
         '稀有三维 70–120；普通三维 30–90。稀世立绘抽尽后绝色降级为稀有。</p>' +
+      (lockReason ? '<p class="page-foot" style="margin-bottom:6px">' + lockReason + '</p>' : '') +
       (singleReason ? '<p class="page-foot" style="margin-bottom:6px">' + singleReason + '</p>' : '') +
       (tenReason ? '<p class="page-foot" style="margin-bottom:6px">' + tenReason + '</p>' : '') +
       '<div class="btn-row">' +
-        '<button class="btn primary" data-gacha="1"' + (singleReason ? ' disabled' : '') + '>单 抽</button>' +
-        '<button class="btn ghost" data-gacha="10"' + (tenReason ? ' disabled' : '') + '>十 连</button>' +
+        '<button class="btn primary" data-gacha="1"' + ((singleReason || lockReason) ? ' disabled' : '') + '>单 抽</button>' +
+        '<button class="btn ghost" data-gacha="10"' + ((tenReason || lockReason) ? ' disabled' : '') + '>十 连</button>' +
       '</div>' +
     '</section>';
   }
@@ -236,8 +250,204 @@
      先补原来那层确认（受孕率 / 耗勤政 / 增量 / 临盆），确认才真正召幸。
      受孕链路（单次判孕 / 有孕禁召 / 喜讯 / 两屏过场）一条不删。 */
   function doSummon(c, mid, mode){
-    var res = QZD.harem.summon(c.id, mid);
+    /* 12-03 侍寝：确认后先说一句「榻前」，再走大屏；不动受孕链路 */
+    if(mode && mode.sleep && QZD.talk && QZD.talk.enabled() &&
+       QZD.config.TALK && QZD.config.TALK.SLEEP){
+      openSleepExchange(c, mid, mode);
+      return;
+    }
+    /* 12-04 闲话：非侍寝进入连续相处，聊到离开才结算；侍寝保持原流程不动 */
+    if(mode && !mode.sleep && QZD.talk && QZD.talk.enabled()){
+      openExchange(c, mid, mode);
+      return;
+    }
+    settleSummon(c, mid, mode, null);
+  }
+
+  /* 侍寝「榻前一句」：她问一句 → 你三选一 → 她应一句 → 进殿（大屏照常） */
+  function openSleepExchange(c, mid, mode){
+    var S = (QZD.config.TALK || {}).SLEEP || {};
+    var ESC = UI.fmt.escape;
+    var body = '<p class="talk-open">' + ESC(S.OPEN) + '</p>' +
+      '<div class="talk-kinds talk-kinds-col">' +
+        (S.KINDS || []).map(function(k){
+          return '<button class="talk-kind" data-sk="' + ESC(k.id) + '">' +
+            '<b>' + ESC(k.name) + '</b><small>' + ESC(k.hint) + '</small></button>';
+        }).join('') +
+      '</div>';
+    var mm = UI.modal({ title:'寝 宫 · 榻前', body: body, ok: false, cancelText: '改日' });
+    mm.root.addEventListener('click', function(ev){
+      var b = ev.target.closest && ev.target.closest('[data-sk]');
+      if(!b) return;
+      var k = b.getAttribute('data-sk');
+      var reply = (S.REPLY || {})[k] || '';
+      var enc = (QZD.talk && QZD.talk._pick)
+        ? QZD.talk._pick(S.ENCOURAGE || [], 'sleep:enc') : '';
+      mm.close();
+      settleSummon(c, mid, mode, {
+        kind:'sleep', rawText:'', emo:null, text:reply,
+        favor:0, dote:(S.DOTE || 1), encourage:enc, memory:''
+      });
+    });
+  }
+
+  /* 连续闲话：她先迎接 → 你选说话/动作 → 她回应并重新给选项 → 直到离开才结算。
+     抱、牵、亲与说话共用同一轮次，不各自弹窗、不各自结算。 */
+  function openExchange(c, mid, mode){
+    var T = QZD.talk, ESC = UI.fmt.escape;
+    var acts = (QZD.config.TALK && QZD.config.TALK.ACTIONS) || [];
+    var quick = (QZD.config.TALK && QZD.config.TALK.QUICK) || [];
+    var recall = T.recallLine(c);
+    var greet = T.greetingFor ? T.greetingFor(c) : '（抬眼看你）您来了。';
+    var turns = [], crisis = false, lastCtx = null;
+    var mm = UI.modal({
+      title: '与「' + ESC(c.name) + '」' + ESC(mode.name),
+      body: '', ok: false, cancelText: '离开',
+      onCancel: function(){ if(!crisis && turns.length) leave(); }
+    });
+
+    function ctxOf(){
+      var snap = (QZD.study && QZD.study.snapshot) ? QZD.study.snapshot() : {};
+      var pend = (QZD.nudge && QZD.nudge.pending) ? QZD.nudge.pending().length : 0;
+      return { min: Math.round(snap.doneMin || 0), hour: new Date().getHours(),
+               pending: pend, defaultAbout: 'her' };
+    }
+    function replyForText(text){
+      var ctx = ctxOf();
+      if(turns.length && turns[turns.length - 1].reply){
+        var last = turns[turns.length - 1].reply;
+        ctx.prev = { about:last.about, emo:last.emo, tags:last.tags };
+      }
+      return T.replyFor(c, 'tell', text, ctx);
+    }
+    function optionsHtml(){
+      return acts.map(function(a){
+        return '<button class="talk-act" data-act="' + a.id + '"' +
+          ' title="' + ESC(a.hint || a.name) + '">' +
+          '<b>' + ESC(a.name) + '</b><small>' + ESC(a.hint || '') + '</small></button>';
+      }).join('');
+    }
+    function render(){
+      var body = mm.root.querySelector('.dialog-body');
+      if(!body) return;
+      if(crisis){
+        body.innerHTML = '<p class="talk-crisis">' + ESC(lastReplyText()) + '</p>';
+        return;
+      }
+      var log = turns.map(function(t){
+        return (t.mine ? '<p class="talk-mine">' + ESC(t.mine) + '</p>' : '') +
+               '<p class="talk-hers">' + ESC(t.hers) + '</p>';
+      }).join('');
+      body.innerHTML =
+        (mode.line ? '<p class="talk-open">' + ESC(mode.line) + '</p>' : '') +
+        '<div class="talk-turns">' +
+          '<p class="talk-hers"><b>' + ESC(c.name) + '：</b>' + ESC(greet) + '</p>' + log +
+        '</div>' +
+        (recall ? '<p class="talk-recall">' + ESC(recall) + '</p>' : '') +
+        '<p class="card-note" style="margin:6px 0 5px">接着说，或点「离开」收下：</p>' +
+        '<div class="talk-acts">' + optionsHtml() + '</div>' +
+        '<div class="talk-tell" hidden>' +
+          '<input class="talk-input" maxlength="40" placeholder="今天发生的事，或想对她说的话">' +
+          '<div class="talk-chips">' + quick.map(function(w){
+            return '<button type="button" class="talk-chip" data-quick="' + ESC(w) + '">' +
+                   ESC(w) + '</button>';
+          }).join('') + '</div>' +
+          '<div class="btn-row"><button type="button" class="btn primary" data-tell-go>说给她听</button></div>' +
+        '</div>';
+    }
+    function lastReplyText(){
+      return turns.length ? turns[turns.length - 1].reply.text : '';
+    }
+    function addTurn(mine, reply){
+      turns.push({ mine:mine, hers:reply.text, reply:reply });
+      var ctx = ctxOf();
+      ctx.about = reply.about || 'her';
+      ctx.emo = reply.emo && reply.emo.key;
+      ctx.affection = !!reply.affection;
+      if(turns.length > 1){
+        var prev = turns[turns.length - 2].reply;
+        ctx.prev = { about:prev.about, emo:prev.emo, tags:prev.tags };
+      }
+      lastCtx = ctx;
+      if(reply.crisis) crisis = true;
+      render();
+    }
+    function labelOf(id){
+      for(var i = 0; i < acts.length; i++) if(acts[i].id === id) return acts[i].name;
+      return '';
+    }
+    function doAction(id){
+      if(id === 'share'){
+        var box = mm.root.querySelector('.talk-tell');
+        if(box){
+          box.hidden = false;
+          var inp = box.querySelector('.talk-input');
+          if(inp) inp.focus();
+        }
+        return;
+      }
+      /* 12-04「陪我说说话」：一次一类一句，多轮累积；传上一轮类型避免连着同类 */
+      var reply;
+      if(id === 'company'){
+        var lastCompany = '';
+        for(var ti = turns.length - 1; ti >= 0; ti--){
+          if(turns[ti].reply && turns[ti].reply.companyType){
+            lastCompany = turns[ti].reply.companyType; break;
+          }
+        }
+        reply = T.companyLine ? T.companyLine(c, { prevCompany:lastCompany }) : replyForText('陪我说说话');
+      }else{
+        reply = T.actionReply(c, id);
+      }
+      if(!reply || !reply.text) return;
+      /* 12-04 动作两段式：有 mine 就用动作描述当「我」那一行，否则用动作名 */
+      if(reply.mine){ addTurn(reply.mine, reply); return; }
+      addTurn(labelOf(id), reply);
+    }
+    function leave(){
+      if(crisis || !turns.length) return;
+      var pv = T.previewBonus(c, 'tell');
+      var last = turns[turns.length - 1].reply;
+      var ex = {
+        kind:'tell',
+        rawText: turns.map(function(t){ return t.mine; }).filter(Boolean).join(' / '),
+        emo: last.emo || null, about: 'her',
+        text: turns.map(function(t){ return (t.mine ? t.mine + '　' : '') + t.hers; }).join('　'),
+        favor: pv.favor, dote: pv.dote, hit: pv.hit,
+        encourage: T.encourageFor(c, lastCtx || ctxOf()), memory: ''
+      };
+      setTimeout(function(){ settleSummon(c, mid, mode, ex); }, 0);
+    }
+    mm.root.addEventListener('click', function(ev){
+      var t = ev.target;
+      if(!t || !t.closest || crisis) return;
+      var act = t.closest('[data-act]');
+      if(act){ doAction(act.getAttribute('data-act')); return; }
+      var chip = t.closest('[data-quick]');
+      if(chip){
+        var q = mm.root.querySelector('.talk-input');
+        if(q) q.value = chip.getAttribute('data-quick');
+        return;
+      }
+      if(t.closest('[data-tell-go]')){
+        var input = mm.root.querySelector('.talk-input');
+        var text = input ? String(input.value || '').trim() : '';
+        if(!text) return;
+        addTurn(text, replyForText(text));
+      }
+    });
+    render();
+  }
+
+  function settleSummon(c, mid, mode, exchange){
+    var res = QZD.harem.summon(c.id, mid, exchange ? { exchange: exchange } : null);
     if(!res.ok){ UI.toast(res.error); return; }
+    /* 相处成功后才记当日加成与摘要，勤政不足时不会白用掉一次加成。
+       侍寝只加一句回应，不占「相处一句」的每日偏好额度。 */
+    if(exchange && QZD.talk && exchange.kind !== 'sleep'){
+      var rec = QZD.talk.commit(c, exchange.kind, exchange.rawText, exchange.emo);
+      exchange.memory = rec ? rec.text : '';
+    }
     if(res.isSleep){
       /* 榻前描写直接叠在昭幸大屏的立绘上（取代台词气泡），过场不再重复。
          双轨：以现成整段为主，按比例混入一段六频道组合叙事（story.pickBedScenes）。 */
@@ -272,6 +482,13 @@
       QZD.story.presentMode(res.consort, res, mode);
     }
     UI.onStateChanged();
+    /* 12-04 关系门：这一场之后刚够档，就轻轻提一句；不弹窗、不打断 */
+    if(QZD.relation && QZD.relation.pendingHint){
+      var relHint = QZD.relation.pendingHint(res.consort);
+      if(relHint){
+        setTimeout(function(){ UI.toast(relHint + ' · 名册里点「听她说」'); }, 1200);
+      }
+    }
   }
   /* 12-02 一起练：选成长项目 → 她陪着一同练（立绘+计时）→ 收工记成果。
      私人成长：不花勤政钱粮、不给国库三资源；亲近收工才给（暂离五成，见 pomodoro），
@@ -766,9 +983,9 @@
 
     var rankBtn;
     if(isQueen){
-      rankBtn = '<button class="btn ghost" disabled>位极中宫</button>';
+      rankBtn = '<button class="btn ghost" disabled title="位极中宫">中宫</button>';
     }else if(QZD.harem.isMaxRank(c)){
-      rankBtn = '<button class="btn ghost" disabled>已至贵妃</button>';
+      rankBtn = '<button class="btn ghost" disabled title="已至贵妃">贵妃</button>';
     }else{
       var rc = QZD.harem.ennobleCost(c);
       var need = QZD.harem.promoteNeed ? QZD.harem.promoteNeed(c) : null;
@@ -779,7 +996,7 @@
         '）· 喜爱不计入') : '';
       rankBtn = '<button class="btn ghost" data-ennoble="' + c.id + '"' +
         (ready ? '' : ' disabled') + ' title="' + UI.fmt.escape(needTxt) + '">' +
-        (ready ? ('册 封 · ' + rc.jin + '金/' + rc.sw + '望') : '宠爱未满') + '</button>';
+        (ready ? ('册封 ' + rc.jin + '金/' + rc.sw + '望') : '宠爱未满') + '</button>';
     }
 
     var multiPose = (Array.isArray(c.poses) && c.poses.length > 1);
@@ -789,7 +1006,7 @@
       if(lv.wish){
         var enough = (QZD.state.resources.jinQian + 1e-9 >= lv.wishCost);
         wishBtn = '<button class="btn ghost" data-grant-wish="' + c.id + '"' +
-          (enough ? '' : ' disabled') + '>偿心愿 · ' + lv.wishCost + ' 金</button>';
+          (enough ? '' : ' disabled') + ' title="偿心愿">偿愿 ' + lv.wishCost + '金</button>';
       }
     }
     /* 孕期探视：花她的勤政值，按阶段引导皇子先天 */
@@ -806,7 +1023,7 @@
         '">探 视</button>';
     }
     var storyBtn = QZD.story
-      ? '<button class="btn ghost" data-story="' + c.id + '">她的故事</button>' : '';
+      ? '<button class="btn ghost" data-story="' + c.id + '" title="她的故事">故事</button>' : '';
     /* 成长：用她自己的私房钱学新才艺（打扮→容貌、习舞→体质、诗书→才情） */
     var learnBtn = '';
     if(QZD.life){
@@ -823,6 +1040,16 @@
     var modeBtn = (QZD.story && QZD.config.SUMMON_MODES)
       ? '<button class="btn primary" data-modes="' + c.id + '" ' +
         'title="侍寝亦在此处，点选后会先确认">相 处</button>' : '';
+    /* 12-04 关系门：跨档时才出现，点进去演一场，演完即过。
+       不自动弹、不催——不点就一直在名册里等着。 */
+    var relBtn = '';
+    if(QZD.relation){
+      var rgate = QZD.relation.available(c);
+      if(rgate){
+        relBtn = '<button class="btn ghost rel-entry" data-relation="' + c.id + '" ' +
+          'title="' + UI.fmt.escape(rgate.hint || '她似乎有话想说') + '">听她说</button>';
+      }
+    }
     return '<div class="talent-card consort' + (c.pregnant ? ' pregnant' : '') + '">' +
       '<div class="portrait-wrap fem consort-pic' + (multiPose ? ' multi' : '') + '"' +
         (multiPose ? ' data-cycle-pose="' + c.id + '" title="点击更换立绘（' +
@@ -831,36 +1058,44 @@
           ? QZD.portrait.video(c.video, c.name)
           : QZD.portrait.svg(c.id, c.name, { kind: 'female', img: c.img, model: c.model, small: true })) + '</div>' +
       '<div class="talent-main">' +
-        '<div class="talent-name">' + UI.fmt.escape(c.name) + ' ' + personaChip(c) +
-          (isQueen ? ' <span class="badge queen">皇后</span>' : '') +
-          (c.rare ? ' <span class="badge rare">绝色</span>' : '') +
-          bloodChip(c) +
-          ' <span class="badge rank">' + UI.fmt.escape(isQueen ? '中宫' : title) + '</span>' +
+        '<div class="talent-name">' + UI.fmt.escape(c.name) +
+          (isQueen ? ' <span class="badge queen" data-rfilter="queen" title="只看皇后">皇后</span>' : '') +
           (c.pregnant ? ' <span class="badge buff">有孕</span>' : '') +
-          (isHostage ? ' <span class="badge" style="background:#8a6d3b;color:#fff">质子·藩邦</span>' : '') + '</div>' +
+          (isHostage ? ' <span class="badge" style="background:#8a6d3b;color:#fff">质子·藩邦</span>' : '') +
+          ' <span class="badge rank" data-rfilter="' +
+            (isQueen ? 'queen' : ('r' + Math.max(0, Math.min((CFG.RANK && CFG.RANK.TITLES || ['才人']).length - 1, c.rank || 0)))) +
+            '" title="只看' + UI.fmt.escape(isQueen ? '皇后' : title) + '">' +
+            UI.fmt.escape(isQueen ? '中宫' : title) + '</span>' + '</div>' +
         '<div class="attr-row">' +
           attrItem('容貌', c.yan, 'lit') +
           attrItem('体质', c.ti, 'gov') +
           attrItem('才情', c.cai, 'war') +
         '</div>' +
-        personaMeta(c) +
-        bloodTalentLine(c) +
-        lifeLine(c) +
-        storyLine(c) +
-        personaLine(c) +
-        '<div class="talent-foot">' +
-          (childCountOf(c) ? '<b class="child-count">诞皇子 ' + childCountOf(c) + ' 人</b> · ' : '') +
-          '受孕率 ' + rate + '% · 召幸耗勤政 ' + costQin +
-          (jin + 1e-9 < costQin && !c.pregnant ? '（勤政不足）' : '') +
-          (multiPose ? ' · 姿态 <span data-pose-label="' + c.id + '">' +
-            ((c.poseIndex || 0) + 1) + '/' + c.poses.length + '</span>（点立绘换）' : '') + '</div>' +
+        '<button class="detail-toggle" data-detail-toggle="' + UI.fmt.escape(c.id) +
+          '" aria-expanded="false">详情 ▾</button>' +
+        '<div class="consort-detail" hidden>' +
+          '<div class="detail-chips">' + personaChip(c) +
+            (c.rare ? ' <span class="badge rare">绝色</span>' : '') +
+            bloodChip(c) + '</div>' +
+          personaMeta(c) +
+          bloodTalentLine(c) +
+          lifeLine(c) +
+          storyLine(c) +
+          personaLine(c) +
+          '<div class="talent-foot">' +
+            (childCountOf(c) ? '<b class="child-count">诞皇子 ' + childCountOf(c) + ' 人</b> · ' : '') +
+            '受孕率 ' + rate + '% · 召幸耗勤政 ' + costQin +
+            (jin + 1e-9 < costQin && !c.pregnant ? '（勤政不足）' : '') +
+            (multiPose ? ' · 姿态 <span data-pose-label="' + c.id + '">' +
+              ((c.poseIndex || 0) + 1) + '/' + c.poses.length + '</span>（点立绘换）' : '') + '</div>' +
+        '</div>' +
         pregnancyLine(c) +
       '</div>' +
       '<div class="talent-action consort-actions">' +
         (isHostage
-          ? rescueBtn + storyBtn     /* 质子：只给迎归 + 她的故事，其余相处动作隐去 */
+          ? rescueBtn + storyBtn     /* 质子：只给迎归 + 故事，其余相处动作隐去 */
           : (isQueen ? '<button class="btn ghost" data-queen-outfit>更 衣</button>' : '') +
-            modeBtn + action + rankBtn + visitBtn + learnBtn +
+            modeBtn + relBtn + action + rankBtn + visitBtn + learnBtn +
             '<button class="btn ghost" data-gift="consort:' + c.id + '">赏 赐</button>' +
             wishBtn + storyBtn +
             '<button class="btn ghost danger" data-dismiss-consort="' + c.id + '">清 退</button>') + '</div>' +
@@ -960,11 +1195,11 @@
     var trainBtn = '<button class="btn ghost" data-train-prince="' + p.id + '"' +
       ((!adult || jin + 1e-9 < trainCost) ? ' disabled' : '') +
       (adult ? '' : ' title="' + UI.fmt.escape(growWhy) + '"') +
-      '>培养 · ' + trainCost + ' 金</button>';
+      '>培养 ' + trainCost + '金</button>';
     var minBtn = '<button class="btn primary" data-prince-minister="' + p.id + '"' +
       ((!adult || sw + 1e-9 < (R.MINISTER_COST_SW || 0)) ? ' disabled' : '') +
-      (adult ? '' : ' title="' + UI.fmt.escape(growWhy) + '"') + '>入朝 · ' +
-      (R.MINISTER_COST_SW || 0) + ' 望</button>';
+      (adult ? '' : ' title="' + UI.fmt.escape(growWhy) + '"') + '>入朝 ' +
+      (R.MINISTER_COST_SW || 0) + '望</button>';
     /* 成年前每阶段一次教养：这是等待期的可玩动作，成年后才能培养/入朝 */
     var eduBtn = '';
     if(!adult){
@@ -973,11 +1208,11 @@
       eduBtn = '<button class="btn ghost" data-educate-prince="' + p.id + '"' +
         ((g.eduDone || jin + 1e-9 < eduCost) ? ' disabled' : '') + ' title="' +
         (g.eduDone ? '此阶段已教养过' : ('花 ' + eduCost + ' 金，长' + eduName)) +
-        '">' + (g.eduDone ? '已教养' : ('教养 · ' + eduCost + ' 金')) + '</button>';
+        '">' + (g.eduDone ? '已教养' : ('教养 ' + eduCost + '金')) + '</button>';
     }
     /* 致仕按钮：醒目的独立入口，资质不合意时一眼能找到 */
     var retireBtn = '<button class="btn danger sm" data-prince-retire="' + p.id +
-      '" title="资质不合意可致仕归宗，按已投入培养金返还五成，之后可复起">致仕归宗</button>';
+      '" title="致仕归宗（按培养金返还，可复起）">致仕</button>';
     var growLine = '<div class="preg-line prince-growth">' +
       '<div class="bar"><i style="width:' + g.pct + '%"></i></div>' +
       '<span>' + g.name +
@@ -1042,7 +1277,7 @@
       ? '<section class="card">' +
           '<div class="card-head"><span class="card-title">皇 子</span>' +
           '<span class="card-note">在册 ' + list.length + ' 人 · 资质量于帝父与生母</span></div>' +
-          '<div class="talent-list">' + list.map(princeCard).join('') + '</div>' +
+          '<div class="talent-list prince-list">' + list.map(princeCard).join('') + '</div>' +
         '</section>'
       : '<section class="card"><div class="card-head"><span class="card-title">皇 子</span>' +
           '<span class="card-note">在册 0 人 · 已致仕者见下方</span></div>' +
@@ -1083,9 +1318,43 @@
     });
   }
 
+  /* 12-06 M7 忠烈祠：殒身名臣名字墙 + 悼词（只读、不给任何数值/香火） */
+  function hallPanel(){
+    var hall = (QZD.state && QZD.state.hall) || [];
+    var names = { watch:'观望', ally:'归心', death:'死节' };
+    var sp = ((QZD.config && QZD.config.SPECIAL) || []).filter(function(x){ return x.id === 'huansheng_dan'; })[0] || { price:1200 };
+    var hasDan = QZD.treasury && QZD.treasury.count ? QZD.treasury.count('huansheng_dan') : 0;
+    var danPrice = QZD.treasury && QZD.treasury.priceOf ? QZD.treasury.priceOf(sp) : sp.price;
+    var rows = hall.map(function(h){
+      var d = h.fellAt ? new Date(h.fellAt) : null;
+      var date = d ? (d.getFullYear() + '-' + ('0'+(d.getMonth()+1)).slice(-2) + '-' + ('0'+d.getDate()).slice(-2)) : '';
+      var reviveBtn = h.revived
+        ? '<span class="card-note">已复起过，不可再还魂</span>'
+        : '<button class="btn ghost" data-revive="' + h.id + '"' + (hasDan < 1 ? ' disabled' : '') + '>还魂（用丹 ' + hasDan + '）</button>';
+      return '<div class="card" style="margin-bottom:8px;padding:10px 14px">' +
+        '<div style="display:flex;justify-content:space-between;align-items:baseline">' +
+          '<b style="font-family:serif;font-size:15px">' + (h.name || '佚名') + '</b>' +
+          '<span class="card-note">' + (names[h.tier] || '观望') + ' · ' + (h.fromPrince ? '宗室' : (h.origin === 'prince' ? '宗室' : '科举')) + ' · ' + date + '</span>' +
+        '</div>' +
+        '<p class="card-note" style="margin:5px 0 0;font-style:italic">「' + (h.epitaph || '') + '」</p>' +
+        (hall.length ? '<div style="margin-top:8px">' + reviveBtn + '</div>' : '') +
+      '</div>';
+    }).join('');
+    return '<section class="card">' +
+      '<div class="card-head"><span class="card-title">忠烈祠</span></div>' +
+      '<p class="card-note" style="margin:2px 0 8px">为国事殒身者，名字留于此。这里只有名字与悼词，不产生任何数值。</p>' +
+      '<p class="card-note" style="margin:2px 0 8px">还魂丹 <b>' + hasDan + '</b> 枚 · 购一枚 ' + danPrice +
+        ' 金（属性折半保留，每人只可复起一次）</p>' +
+      '<div class="btn-row" style="margin-bottom:8px"><button class="btn primary" data-buy-item="huansheng_dan">购还魂丹</button></div>' +
+      (hall.length ? rows : '<p class="card-note">祠堂尚空。</p>') +
+    '</section>';
+  }
+
   function render(){
     var body;
-    if(activeTab === 'consorts'){
+    if(activeTab === 'hall'){
+      body = hallPanel();
+    }else if(activeTab === 'consorts'){
       body = haremSummary() + selectionPanel() + consortsPanel();
     }else if(activeTab === 'princes'){
       body = princesPanel();
@@ -1127,6 +1396,43 @@
   };
 
   document.addEventListener('click', function(e){
+    /* 名册卡片：长文字默认收起，点「详情」再展开，避免一屏全是字 */
+    var detailBtn = e.target.closest && e.target.closest('[data-detail-toggle]');
+    if(detailBtn){
+      var dCard = detailBtn.closest('.talent-card.consort');
+      var dBox = dCard && dCard.querySelector('.consort-detail');
+      if(dBox){
+        var willOpen = !!dBox.hidden;
+        dBox.hidden = !willOpen;
+        detailBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        detailBtn.textContent = willOpen ? '收起 ▴' : '详情 ▾';
+      }
+      return;
+    }
+
+    /* 12-06 M7：忠烈祠还魂丹购买 / 复活名臣 */
+    var buyDan = e.target.closest('[data-buy-item="huansheng_dan"]');
+    if(buyDan){
+      if(buyDan.disabled) return;
+      var br = QZD.treasury.buy('huansheng_dan');
+      UI.toast(br.ok ? '购得还魂丹一枚' : (br.error || '购买失败'));
+      if(br.ok) UI.onStateChanged();
+      return;
+    }
+    var reviveBtn = e.target.closest('[data-revive]');
+    if(reviveBtn){
+      if(reviveBtn.disabled) return;
+      var rid = reviveBtn.getAttribute('data-revive');
+      UI.confirm('<p>用一枚还魂丹令此人复起回朝？属性折半保留，且每人只可复起一次。</p>',
+        function(){
+          var rr = QZD.treasury.revive(rid);
+          if(!rr.ok){ UI.toast(rr.error); return; }
+          UI.toast('「' + rr.name + '」复起回朝');
+          UI.onStateChanged();
+        }, { title:'还魂', okText:'用丹复起' });
+      return;
+    }
+
     var haremGate = e.target.closest('[data-harem]');
     if(haremGate){
       setTab('consorts');
@@ -1193,12 +1499,14 @@
       return;
     }
 
-    /* 妃嫔按位分筛选 */
+    /* 妃嫔按位分筛选：
+       current() 在分组页下返回 'court'（名册只是朝野里的一栏），不是 'roster'。
+       只认 'roster' 会导致筛选值变了却不重绘 —— 表现为「点了没反应」。
+       这里直接重绘，但先确认卡片/筛选条还在，避免误伤其它页面。 */
     var rf = e.target.closest('[data-rfilter]');
     if(rf){
       rankFilter = rf.getAttribute('data-rfilter') || 'all';
-      var curTab = QZD.ui.current ? QZD.ui.current() : '';
-      if(curTab === 'roster') QZD.ui.renderPage();
+      if(document.querySelector('[data-rfilter]')) QZD.ui.renderPage();
       return;
     }
 
@@ -1415,7 +1723,7 @@
       return;
     }
 
-    /* S1：她的故事 —— 已认领的独占线 + 共同记忆 */
+    /* S1：故事 —— 已认领的独占线 + 共同记忆 */
     var storyBtnEl = e.target.closest('[data-story]');
     if(storyBtnEl){
       if(QZD.story) QZD.story.show(storyBtnEl.getAttribute('data-story'));
@@ -1552,6 +1860,15 @@
       return;
     }
 
+    /* 12-04 关系门：一场戏三选一，过门留一样东西 */
+    var relEntry = e.target.closest('[data-relation]');
+    if(relEntry){
+      var rc = QZD.harem.consortById(relEntry.getAttribute('data-relation'));
+      if(!rc) return;
+      if(QZD.relationUI) QZD.relationUI.open(rc);
+      return;
+    }
+
     /* S2：相处方式 —— 12 种，按才艺与情感浓度筛选，每种都是剧情入口 */
     var modesBtn = e.target.closest('[data-modes]');
     if(modesBtn){
@@ -1606,16 +1923,23 @@
         var art = herArt() || generalArt();
         var al = art ? lockOf(art) : { locked: true, why: '缺配置' };
         rows = '';
-        if(sm){
-          rows += '<button class="pick-row" data-mode="sleep"' + (sl.locked ? ' disabled' : '') + '>' +
-            '<span class="pick-name">侍 寝 <small class="card-note">（判喜讯）</small></span>' +
-            '<span class="pick-sub">屏退左右，罗帐落下 · 耗勤政 ' +
-              QZD.harem.summonCostOf(mc, sm) +
-              (sl.locked ? ' · 未解锁：' + UI.fmt.escape(sl.why) : '') + '</span></button>';
-        }
         /* 12-02 才艺入口改为「一起练」：主语是玩家，她陪着一同练，两人都成长 */
         var JP = QZD.jointPractice;
         var jpOn = JP && JP.enabled && JP.enabled();
+        /* 12-04 闲话：通用相处（无才艺门槛），进去由她迎接，可连续说话/亲近到离开。
+           收拢模式下原先只剩「一起练」与「侍寝」，连续对话没有入口。 */
+        var chat = generalArt();
+        var chatDup = !jpOn && art && chat && art.id === chat.id;
+        if(chat && !chatDup){
+          var cl = lockOf(chat);
+          rows += '<button class="pick-row" data-mode="' + UI.fmt.escape(chat.id) + '"' +
+            (cl.locked ? ' disabled' : '') + '>' +
+            '<span class="pick-name">闲 话 <small class="card-note">（' +
+              UI.fmt.escape(chat.name) + ' · 她先开口）</small></span>' +
+            '<span class="pick-sub">' + UI.fmt.escape(chat.desc) + ' · 耗勤政 ' +
+              QZD.harem.summonCostOf(mc, chat) +
+              (cl.locked ? ' · 未解锁：' + UI.fmt.escape(cl.why) : '') + '</span></button>';
+        }
         rows += '<button class="pick-row" data-mode="' + (jpOn ? 'joint' : 'arts') + '"' +
           ((jpOn ? false : al.locked) ? ' disabled' : '') + '>' +
           '<span class="pick-name">' +
@@ -1631,6 +1955,14 @@
                        (al.locked ? ' · 未解锁：' + UI.fmt.escape(al.why) : '')
                      : '暂无可用')) +
           '</span></button>';
+        /* 侍寝放末项，与弹窗说明一致 */
+        if(sm){
+          rows += '<button class="pick-row" data-mode="sleep"' + (sl.locked ? ' disabled' : '') + '>' +
+            '<span class="pick-name">侍 寝 <small class="card-note">（判喜讯）</small></span>' +
+            '<span class="pick-sub">屏退左右，罗帐落下 · 耗勤政 ' +
+              QZD.harem.summonCostOf(mc, sm) +
+              (sl.locked ? ' · 未解锁：' + UI.fmt.escape(sl.why) : '') + '</span></button>';
+        }
       }else{
         rows = allModes.map(function(m){
           var L = lockOf(m);
@@ -1652,8 +1984,8 @@
           '（×2），日常陪伴更省。' +
           (COMPACT
             ? (QZD.jointPractice && QZD.jointPractice.enabled && QZD.jointPractice.enabled()
-                ? '侍寝会先确认再行；「一起练」由你选成长的事，她陪你一同练。'
-                : '侍寝会先确认再行；才艺按她的特质自动选（选秀时已定）。')
+                ? '「闲话」她先开口，可一直聊到离开；「一起练」由你选成长的事，侍寝会先确认再行。'
+                : '「闲话」她先开口，可一直聊到离开；侍寝会先确认再行；才艺按她的特质自动选（选秀时已定）。')
             : '侍寝在末项，点选后会先确认再行。') + '</p>' +
           '<div style="max-height:320px;overflow:auto">' + rows + '</div>',
         ok: false, cancelText: '改日'

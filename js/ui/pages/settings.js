@@ -6,6 +6,62 @@
   function kvRow(k, v){
     return '<div class="setting-row"><span class="k">' + k + '</span><span class="v">' + (v == null ? '—' : v) + '</span></div>';
   }
+  /* 压缩省下的字节 → 「（压缩省 X MB）」；没省就返回空串，别在提示里挂个 0 */
+  function savedTxt(n){
+    var mb = Math.round((n || 0) / 1048576 * 10) / 10;
+    return mb > 0 ? '（压缩省 ' + mb + 'MB）' : '';
+  }
+  /* 导出妃子图包：普通池几百张，先问一句要不要一起带 */
+  function exportConsortPackDialog(){
+    if(!QZD.userpics || !QZD.userpics.exportConsortPack){ UI.toast('图包模块未加载'); return; }
+    var A = QZD.ASSETS || {};
+    var groups = (A.rare || []).length + (A.uncommon || []).length + (A.special || []).length;
+    var pool = (A.pool || []).length;
+    var m = UI.modal({
+      title: '导出妃子图包',
+      body:
+        '<p>把妃子立绘打包成一个 .json。传到手机后，用下面的「导入备份文件」选中它即可。</p>' +
+        '<p class="card-note">' +
+          '成组的（绝色 / 稀有 / 特殊）：' + groups + ' 位。' +
+          (pool ? '普通池另有 ' + pool + ' 张，一起带体积会大不少。' : '') +
+        '</p>' +
+        '<p class="card-note">打包时会自动压缩（长边 1200、WebP），不带原图；手机导入时也会再压一轮。</p>' +
+        '<div class="btn-row">' +
+          '<button class="btn primary" data-consort-export="groups">只导成组的</button>' +
+          (pool ? '<button class="btn ghost" data-consort-export="all">连普通池一起（' + pool + ' 张）</button>' : '') +
+        '</div>',
+      ok: false, cancelText: '关闭'
+    });
+    m.root.addEventListener('click', function(ev){
+      var b = ev.target.closest('[data-consort-export]');
+      if(!b) return;
+      var withPool = b.getAttribute('data-consort-export') === 'all';
+      m.close();
+      runConsortExport(withPool);
+    });
+  }
+
+  function runConsortExport(withPool){
+    UI.toast('正在打包妃子图包…');
+    QZD.userpics.exportConsortPack({
+      includePool: withPool,
+      onProgress: function(d, t){ if(d === t || d % 20 === 0) UI.toast('打包中 ' + d + '/' + t); }
+    }).then(function(pack){
+      if(!pack.pics.length){ UI.toast('没有可导出的妃子图'); return; }
+      var blob = new Blob([JSON.stringify(pack)], { type:'application/json' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = '勤政殿-妃子图包-' + new Date().toISOString().slice(0, 10) + '.json';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function(){ URL.revokeObjectURL(url); }, 1500);
+      var mb = (blob.size / 1048576).toFixed(1);
+      var sv = Math.round((pack.savedBytes || 0) / 1048576 * 10) / 10;
+      UI.toast('已导出 ' + pack.pics.length + ' 张 · ' + mb + 'MB' +
+               (sv > 0 ? '（打包时压缩，省 ' + sv + 'MB）' : ''));
+    }).catch(function(err){ UI.toast('导出失败：' + (err && err.message || err)); });
+  }
+
   /* 异步填充本机图包计数（IDB 计数是异步的，渲染后补填） */
   function updateUpicCount(){
     var el = document.getElementById('upic-count');
@@ -124,6 +180,22 @@
           '<span class="v">' + (set.zen ? '已开启' : '已关闭') + '</span>' +
           '<button class="btn ghost sm" data-act="toggle-zen">' +
           (set.zen ? '关闭' : '开启') + '</button></span></div>' +
+        /* 12-03 知音提醒：隔一阵轻轻催一折，避免越拖越不想打开奏折 */
+        '<div class="setting-row"><span class="k">知音提醒 <small>（隔一阵轻轻催一折）</small></span>' +
+          '<span class="setting-act">' +
+          '<span class="v">' + (set.nudgeEnabled === false ? '已关闭'
+            : ('每 ' + (set.nudgeInterval || 45) + ' 分钟')) + '</span>' +
+          '<button class="btn ghost sm" data-act="toggle-nudge">' +
+          (set.nudgeEnabled === false ? '开启' : '关闭') + '</button>' +
+          '<button class="btn ghost sm" data-act="cycle-nudge">改间隔</button>' +
+          '<button class="btn ghost sm" data-act="test-nudge">试一下</button></span></div>' +
+        '<div class="card-note">专注中、有弹窗、已在奏折页时不打扰；只能点「去奏折」收起，每天最多 8 次。收工后 20 分钟没再专注会提醒一次。</div>' +
+        /* 12-07 励志语录：嵌入式短句，不弹窗 */
+        '<div class="setting-row"><span class="k">励志语录 <small>（嵌在卡片里，不弹窗）</small></span>' +
+          '<span class="setting-act"><span class="v">' +
+          (set.quoteEnabled === false ? '已关闭' : '已开启') + '</span>' +
+          '<button class="btn ghost sm" data-act="toggle-quote">' +
+          (set.quoteEnabled === false ? '开启' : '关闭') + '</button></span></div>' +
         /* 12-01 深玩法门禁：只展示门槛进度，无绕过开关（锁就是真锁） */
         (function(){
           if(!QZD.gates || !QZD.gates.gatedPages) return '';
@@ -235,19 +307,24 @@
         '<div class="card-head"><span class="card-title">自 带 图 包</span>' +
           '<span class="card-note">图只存本机 · 别人看不到</span></div>' +
         '<p style="margin:0 0 12px;font-size:12px;color:var(--ink2)">游戏本体不含妃子图。点「导入图包」选你自己的图片文件夹，' +
-        '按文件夹自动分组（一个文件夹=一位妃子，多图=多姿态）。图存在这台设备，不会上传。</p>' +
+        '按文件夹自动分组（一个文件夹=一位妃子，多图=多姿态）。图存在这台设备，不会上传。<br>' +
+        '再导入会替换旧妃子图（帝王立绘、皇后换装不受影响），不会和新图混在一起。</p>' +
         kvRow('本机图包', '<span id="upic-count">读取中…</span>') +
         '<div id="upic-notes"></div>' +
         '<div class="btn-row" style="flex-wrap:wrap;gap:6px">' +
           '<button class="btn primary" data-act="import-pics">导入图包</button>' +
           '<button class="btn" data-act="apply-pics">应用本机图包</button>' +
           '<button class="btn" data-act="export-pics">导出备份</button>' +
+          '<button class="btn ghost" data-act="export-consorts">导出妃子图包</button>' +
           '<button class="btn" data-act="compact-pics">压缩现有图包</button>' +
           '<button class="btn ghost" data-act="clear-pics">清空图包</button>' +
         '</div>' +
         '<p style="margin:8px 0 0;font-size:11px;color:var(--ink2)">' +
           '换设备：先在旧设备「导出备份」存成文件，再到新设备「导入备份」恢复。' +
           '图包与存档分开存，清存档不会丢图。' +
+        '</p>' +
+        '<p style="margin:4px 0 0;font-size:11px;color:var(--ink2)">' +
+          '皇帝立绘、皇后换装各有独立的 .json 备份：总览 → 点头像「换」、名册 → 皇后 → 更衣。' +
         '</p>' +
         '<div class="btn-row" style="margin-top:8px">' +
           '<button class="btn ghost" data-act="import-pic-pack">导入备份文件</button>' +
@@ -379,6 +456,27 @@
       UI.onStateChanged();
       if(UI.pomo) UI.pomo.render();
       UI.toast(QZD.state.settings.zen ? '专注时将收起侧栏' : '已关闭专注模式');
+    }else if(act === 'toggle-nudge'){
+      if(!QZD.nudge){ UI.toast('提醒模块未加载 · 请 Ctrl+F5 强刷'); return; }
+      var nOn = QZD.nudge.setEnabled(!QZD.nudge.enabled());
+      UI.onStateChanged();
+      UI.toast(nOn ? ('知音提醒已开启 · 每 ' + QZD.nudge.intervalMin() + ' 分钟一次')
+                   : '已关闭知音提醒');
+    }else if(act === 'cycle-nudge'){
+      if(!QZD.nudge){ UI.toast('提醒模块未加载 · 请 Ctrl+F5 强刷'); return; }
+      var nIv = QZD.nudge.cycleInterval();
+      UI.onStateChanged();
+      UI.toast('提醒间隔已改为 ' + nIv + ' 分钟');
+    }else if(act === 'test-nudge'){
+      if(!QZD.nudge){ UI.toast('提醒模块未加载 · 请 Ctrl+F5 强刷'); return; }
+      var nShown = QZD.nudge.show(true);
+      UI.toast(nShown ? '这就是提醒的样子 · 只能点「去奏折」收起' : '当前有弹窗遮挡，关掉后再试');
+    }else if(act === 'toggle-quote'){
+      if(!QZD.quote){ UI.toast('语录模块未加载 · 请 Ctrl+F5 强刷'); return; }
+      var qOn = QZD.quote.setEnabled(!QZD.quote.enabled());
+      if(QZD.stateIO && QZD.stateIO.save) QZD.stateIO.save();
+      UI.onStateChanged();
+      UI.toast(qOn ? '励志语录已开启' : '励志语录已关闭');
     }else if(act === 'save-standing'){
       /* 12-02 A1 常驻目标：逗号分隔，最多3条 */
       var sInput = document.getElementById('standing-goals');
@@ -452,13 +550,22 @@
       inp.addEventListener('change', function(){
         var fs = inp.files; inp.remove();
         if(!fs || !fs.length){ return; }
-        UI.toast('正在导入 ' + fs.length + ' 个文件…');
-        QZD.userpics.importFiles(fs).then(function(r){
+        UI.toast('正在导入 ' + fs.length + ' 张，请稍候…');
+        var picTip = 0;
+        QZD.userpics.importFiles(fs, {
+          onProgress: function(done, total){
+            var pct = Math.floor(done / total * 100);
+            if(pct >= picTip + 20 || done === total){
+              picTip = pct; UI.toast('正在导入 ' + done + '/' + total + ' 张…');
+            }
+          }
+        }).then(function(r){
           if(!r.ok){ UI.toast(r.error || '导入失败'); return; }
           return QZD.userpics.applyToGame().then(function(a){
             setUserpicsEnabled(true);
             UI.onStateChanged();
-            UI.toast('已导入 ' + r.added + ' 张 · ' + (r.groups||[]).length + ' 组，图只存在本机');
+            UI.toast('已导入 ' + r.added + ' 张 · ' + (r.groups||[]).length + ' 组' +
+                     (r.failed ? '（' + r.failed + ' 张失败）' : '') + '；旧妃子图已替换，图只存在本机');
             updateUpicCount();
           });
         }).catch(function(err){ UI.toast('导入失败：' + (err && err.message || err)); });
@@ -477,11 +584,24 @@
         var fr = new FileReader();
         fr.onload = function(){
           try{
-            QZD.userpics.importPack(String(fr.result)).then(function(r){
+            UI.toast('开始导入图包，请稍候…');
+            var lastTip = 0;
+            QZD.userpics.importPack(String(fr.result), {
+              onProgress: function(done, total){
+                /* 每 20% 或最后一张提示一次，手机大包不会像卡死 */
+                var pct = Math.floor(done / total * 100);
+                if(pct >= lastTip + 20 || done === total){
+                  lastTip = pct; UI.toast('正在导入 ' + done + '/' + total + ' 张…');
+                }
+              }
+            }).then(function(r){
               if(!r.ok){ UI.toast(r.error || '恢复失败'); return; }
               return QZD.userpics.applyToGame().then(function(){
                 setUserpicsEnabled(true);
-                UI.onStateChanged(); UI.toast('已恢复 ' + r.added + ' 张图'); updateUpicCount();
+                UI.onStateChanged();
+                UI.toast('已恢复 ' + r.added + ' 张图' +
+                         (r.failed ? '（' + r.failed + ' 张失败）' : '') + savedTxt(r.savedBytes));
+                updateUpicCount();
               });
             }).catch(function(e){ UI.toast('恢复失败：' + (e.message||e)); });
           }catch(err){ UI.toast('备份文件不是有效 JSON'); }
@@ -490,6 +610,8 @@
       });
       if(window.requestAnimationFrame) requestAnimationFrame(function(){ pin.click(); });
       else setTimeout(function(){ pin.click(); }, 0);
+    }else if(act === 'export-consorts'){
+      exportConsortPackDialog();
     }else if(act === 'export-pics'){
       QZD.userpics.count().then(function(n){
         if(!n){ UI.toast('还没有导入图包'); return; }

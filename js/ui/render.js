@@ -11,7 +11,7 @@
   var groups = {};    /* 分组 id → [{id,name}] 页内标签 */
   var groupOf = {};   /* 子页 id → 所属分组 id */
   var groupTab = {};  /* 分组 id → 当前子页 id */
-  var current = 'overview';
+  var current = 'summary';   /* 12-08：原 'overview' 是死页面 ID，冷启动会短暂无内容 */
 
   UI.register = function(id, renderFn, mountFn){
     pages[id] = renderFn;
@@ -157,14 +157,30 @@
     return false;
   })();
 
+  /* 12-08：分组里第一个未锁的 tab（进分组时兜底，避免默认 tab 是锁着的名册） */
+  function firstOpenTab(gid){
+    var tabs = groups[gid] || [];
+    for(var i=0;i<tabs.length;i++){
+      if(!QZD.gates || !QZD.gates.isUnlocked || QZD.gates.isUnlocked(tabs[i].id)) return tabs[i].id;
+    }
+    return null;
+  }
+
   UI.show = function(id){
     if(PAGE_ALIAS[id]) id = PAGE_ALIAS[id];
     /* 12-01 深玩法门禁：未达专注门槛的模块不可进入（导航/快捷入口均汇入此函数）。
-       锁的是具体 tab id（court/conquest/treasure 等），不是一级分组。 */
+       锁的是具体 tab id（roster/conquest/treasure 等），不是一级分组。
+       12-08：拦截时不再直接 return —— 否则冷启动 hash=#court/roster 会白屏。
+       改为回退到安全落点：分组→首个未锁 tab；子页→所属组首个未锁 tab；否则总览。 */
     if(QZD.gates && QZD.gates.isUnlocked && !QZD.gates.isUnlocked(id)){
       var info = QZD.gates.lockInfo ? QZD.gates.lockInfo(id) : null;
-      if(info && QZD.ui.toast) QZD.ui.toast('「' + info.name + '」尚未开放 · ' + info.text);
-      return;
+      var fallback = null;
+      if(groups[id]) fallback = firstOpenTab(id);
+      else if(groupOf[id]) fallback = firstOpenTab(groupOf[id]);
+      if(info && QZD.ui.toast) QZD.ui.toast('「' + info.name + '」尚未开放 · ' + info.text +
+        (fallback ? '，先带你看看别处' : ''));
+      if(fallback) id = fallback;
+      else id = 'summary';
     }
     /* 子页 → 先切到所属分组的对应标签 */
     if(groupOf[id]){
@@ -172,8 +188,16 @@
       groupTab[g] = id;
       id = g;
     }
+    /* 12-08 分组入口：默认 tab 被锁时落到该组第一个未锁的 tab（修「进朝野=名册」锁漏） */
+    if(groups[id] && QZD.gates && QZD.gates.isUnlocked &&
+       !QZD.gates.isUnlocked(groupTab[id])){
+      var open = firstOpenTab(id);
+      if(open) groupTab[id] = open;
+    }
     if(!pages[id]) id = 'summary';
     current = id;
+    /* 12-03 知音提醒：真进了奏折页就静默，并从此刻重新计时 */
+    if(QZD.nudge && QZD.nudge.noteVisit && currentKey() === 'memorials') QZD.nudge.noteVisit();
     var want = '#' + id + (groups[id] ? '/' + groupTab[id] : '');
     /* standalone 模式下跳过 hash（Chrome 会错误地开浏览器 tab）；
        但浏览器正文中允许写 hash（后退按钮 / 分享链接）*/
@@ -333,10 +357,10 @@
      tasks 页含输入框与奏折列表，重建会清空正在输入的内容 —— 两者都禁止整页重绘 */
   UI.refreshLive = function(){
     var focusing = QZD.pomodoro && QZD.pomodoro.isActive();
-    if(current === 'overview'){
-      /* 总览只局部更新数字，绝不重建 DOM（避免立绘闪烁） */
-      if(QZD.overview && QZD.overview.tick) QZD.overview.tick();
-    }else if(current === 'tasks' && QZD.tasks && QZD.tasks.tick){
+    /* 12-08：原 current === 'overview' 分支已删除——导航里没有 overview 页
+       （总览是 summary 分组 + tasks.js 的 ov 子页），QZD.overview.tick 从未触发。
+       顶栏资源数字仍由 refreshTopbar() 更新。 */
+    if(current === 'tasks' && QZD.tasks && QZD.tasks.tick){
       /* 今日勤政页含输入框与奏折列表：只更新数字，绝不重建 DOM */
       QZD.tasks.tick();
     }

@@ -26,6 +26,26 @@
       }
     },
 
+    /* 12-06 手动消费保护：花完不能跌破自动保障金（给明日自动营造/攻城留的）。
+       只给"手动可选消费"用（珍宝/科举/选秀等）；自动支出仍走 remove 不受限。
+       返回 {ok, error}；调用方须先判 ok 再做后续副作用。 */
+    spendManual: function(gain){
+      if(!gain) return { ok:true };
+      var r = QZD.state.resources;
+      var reserve = (QZD.config && QZD.config.WORKS && QZD.config.WORKS.MANUAL_RESERVE) || {};
+      var keys = ['jinQian','guoJin'];
+      for(var i=0;i<keys.length;i++){
+        var k = keys[i];
+        if(!gain[k]) continue;
+        var floor = reserve[k] || 0;
+        if((r[k] || 0) - gain[k] + 1e-9 < floor)
+          return { ok:false, error:'需为明日自动政务留 ' + floor + ' ' +
+            (k === 'jinQian' ? '金' : '国力') + '，现在不能动' };
+      }
+      this.remove(gain);
+      return { ok:true };
+    },
+
     /* 按比例回收 */
     reclaim: function(gain, ratio){
       if(!gain) return;

@@ -583,6 +583,10 @@
       '<button class="tab' + (_ovTab === 'week' ? ' active' : '') + '" data-ovtab="week">本周</button>' +
       '<button class="tab' + (_ovTab === 'chronos' ? ' active' : '') + '" data-ovtab="chronos">钦天</button>' +
     '</div>';
+    /* 12-07 励志语录：总览实际渲染走这里（overview.js 的旧 actionPanel 未被 ov 使用） */
+    var nowActive = !!(QZD.pomodoro && QZD.pomodoro.isActive && QZD.pomodoro.isActive());
+    var qHtml = (QZD.quote && QZD.quote.html)
+      ? QZD.quote.html(nowActive ? 'FOCUS' : 'START', { key:'action' }) : '';
     var body;
     if(_ovTab === 'chronos'){
       /* 11-18：包一层 embed 标记，让 chronos 内部的视图/跨度切换只重绘、
@@ -603,11 +607,15 @@
         ddlCard() +
         ddlForecastCard() +
         G(OV.researchPanel) +
+        /* 12-08 补回：三张卡原只在死页 overviewBody 里，现接入真实 ov 页 */
+        G(QZD.ui.reminders && QZD.ui.reminders.card) +
+        Gs(OV.familyPanel) +
+        Gs(OV.edictPanel) +
         achvCard();
     }
     return '<div class="overview-page">' +
       G(OV.dynastyBanner) +
-      tabs + body +
+      tabs + qHtml + body +
     '</div>';
   });
 
@@ -672,6 +680,14 @@
           : '已解锁 ' + o.options.length + ' 项 · 满勤另有奖励');
     var sub = '最长单场 ' + Math.round(o.longest) + ' 分 · 今日 ' + Math.round(o.done) +
       ' / ' + o.target + ' 分';
+    /* 12-06 收工微剧情：按本场情况出的那一段，显示在这里（不弹窗） */
+    var echo = (QZD.state.story && QZD.state.story.lastEcho) || null;
+    var echoHtml = echo && echo.text
+      ? '<p class="card-note focus-echo">' + ESC(echo.text) +
+        (echo.changes && echo.changes.length
+          ? '<span class="echo-changes">' + echo.changes.map(function(x){ return ESC(x); }).join('　') + '</span>'
+          : '') + '</p>'
+      : '';
     /* 进度条取"单场轨道"与"总量轨道"中更接近的一轨 */
     var pct = 0;
     if(o.next){
@@ -686,6 +702,7 @@
       '<div class="card-head"><span class="card-title">收工之后</span>' +
         '<span class="card-note">' + note + '</span></div>' +
       '<div class="card-note">' + sub + '</div>' +
+      echoHtml +
       progress +
       '<div class="chip-row">' + chips + '</div>' +
       (o.met

@@ -11,7 +11,7 @@
         游戏存档在 localStorage，由浏览器持久化，与本 SW 无关。
    ============================================================ */
 
-const VERSION = 'qzd-20261202-2143';
+const VERSION = 'qzd-20261208-1704';
 const SHELL_CACHE = `qzd-shell-${VERSION}`;
 const ASSET_CACHE = `qzd-asset-${VERSION}`;
 

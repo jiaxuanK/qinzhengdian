@@ -320,6 +320,8 @@
     /* 12-02 一起练是工作之外的爱好：markEnd(早睡奖)/最长单场/闭关判定全部跳过，
        这些是工作日 10h 目标的统计口径。 */
     if(!isJoint && QZD.study && QZD.study.markEnd) QZD.study.markEnd();
+    /* 12-07 闲置提醒：新一场收工后，允许 20 分钟没再专注时提醒一次 */
+    if(!isJoint && QZD.nudge && QZD.nudge.noteFocusEnd) QZD.nudge.noteFocusEnd();
     var retreat = null;
     if(!isJoint && QZD.study && QZD.study.bumpLongest) QZD.study.bumpLongest(minutes);
     if(!isJoint && QZD.study && QZD.study.checkRetreat) retreat = QZD.study.checkRetreat(minutes);
@@ -362,8 +364,84 @@
     }
     /* 晨课收工：仅记一笔，标记与签约金随 resetIdle 清零（倍率只作用本场） */
     if(QZD.morning) QZD.morning.onFocusEnd({ minutes: minutes, companionId: p.companionId });
+    /* 12-06 收工微剧情：每次专注结束都有一段，按本场情况取（写起居注+存 lastEcho）。
+       changes 取本场真实增量：gained 此刻尚未 reset、就是本场总量；削敌按在线系数。 */
+    if(QZD.story && QZD.story.focusEcho){
+      var gnow = gainedOf();
+      var weaken = 0, F = QZD.formulas;
+      if(!isJoint && QZD.config && QZD.config.CONQUEST && QZD.config.CONQUEST.HEGEMONY){
+        weaken = minutes * (QZD.config.CONQUEST.HEGEMONY.FOCUS_PER_MIN || 0.5);
+      }
+      QZD.story.focusEcho(result, {
+        guoJin: gnow.guoJin, enemyWeakened: weaken,
+        favor: (jointResult && jointResult.ok) ? (QZD.config.JOINT_PRACTICE || {}).FAVOR || 0 : 0
+      });
+    }
+    /* 12-06 M6 信三阶：上阵名臣随本场专注涨信（每人每日有上限），写起居注 */
+    if(!isJoint && QZD.ministers && QZD.ministers.gainTrust){
+      var trusts = QZD.ministers.gainTrust(minutes);
+      if(trusts && trusts.length){
+        var promoted = trusts.filter(function(t){ return /归心|死节/.test(t.tier); });
+        if(promoted.length) IO.pushLog('story', promoted.map(function(t){
+          return t.name + '·' + t.tier;
+        }).join('、') + ' —— 共事日久，心意已见。');
+      }
+    }
+    /* 12-06 城池三役：本场专注分钟累计满180推一役（一场可推多役）；满3役走 march 扣国力；坚城须手动 */
+    if(!isJoint && QZD.conquest && QZD.conquest.advanceSiege){
+      var sg = QZD.conquest.advanceSiege(minutes);
+      if(sg && sg.ok && sg.stages && sg.stages.length){
+        var sm = (QZD.config.CONQUEST.SIEGE || {}).STAGES || ['前哨','城郭','内城'];
+        /* 12-06 M6：有战果时，上阵名臣按其信阶说一句话（你养出来的人站你这边） */
+        if(QZD.ministers && QZD.ministers.fielded && QZD.ministers.fielded().length){
+          var speaker = QZD.ministers.fielded()[0];
+          var tier = (QZD.ministers.trustTier && QZD.ministers.trustTier(speaker)) || { id:'watch' };
+          var greets = (((QZD.config.MINISTER || {}).TRUST || {}).GREET || {})[tier.id] || [];
+          if(greets.length){
+            var line = greets[Math.floor(Math.random() * greets.length)];
+            /* 12-08 臣子引诗：约三成概率先引一句（千磨万击还坚劲等），再接自己的话 */
+            var poems = QZD.config.MINISTER_POETRY || [];
+            var chance = QZD.config.MINISTER_POEM_CHANCE || 0;
+            if(poems.length && Math.random() < chance){
+              var poem = poems[Math.floor(Math.random() * poems.length)];
+              line = poem + '（沉吟片刻）' + line;
+            }
+            IO.pushLog('story', speaker.name + '：「' + line + '」');
+          }
+        }
+        sg.stages.forEach(function(x){
+          IO.pushLog('conquest', x.captured
+            ? '三役克复 · ' + x.city.name + ' 已入版图（军费已付）'
+            : '攻坚推进 · ' + x.city.name + (sm[x.stage-1] || ('第'+x.stage+'役')) + ' · ' + x.stage + '/3');
+          if(x.captured){
+            /* 12-08 克复城邑：附一句边塞开疆诗（七成），让版图扩张有古意 */
+            var pool = QZD.config.MINISTER_POETRY || [];
+            var tail = '';
+            if(pool.length && Math.random() < 0.7){
+              tail = '　「' + pool[Math.floor(Math.random() * pool.length)] + '」';
+            }
+            IO.pushLog('story', x.city.name + '归于王土。这是你日课攒出来的疆域。' + tail);
+          }
+        });
+      }
+    }
+    /* 12-06 收工自动营造：按真实资源升能升的级（留20%钱），复用 works.build() */
+    if(!isJoint && QZD.works && QZD.works.autoBuild){
+      var built = QZD.works.autoBuild();
+      if(built && built.length){
+        result.autoBuilt = built.map(function(b){ return { name:b.item.name, level:b.level }; });
+        IO.pushLog('works', '收工营造 · ' + built.map(function(b){ return b.item.name + ' ' + b.level + '级'; }).join('、'));
+      }
+    }
     recordFocusLog(result, true);   /* 日程时间轴：任务名 + 起止时间 + 连贯性 */
     resetIdle();
+    /* 12-07 完成即办结：收工自动封稿这一折（不再手动点办结）。
+       放在 resetIdle 之后——finish() 会拒绝"正在批阅"的折子，此时已非 active。
+       续做同一折走"开下一版"（版本链设计）。 */
+    if(memId && !isJoint && QZD.memorials && QZD.memorials.finish){
+      var fin = QZD.memorials.finish(memId, '专注收工 · ' + Math.round(minutes) + ' 分');
+      if(fin && fin.ok) result.autoFinished = fin.memorial;
+    }
     IO.save();
     return result;
   }
