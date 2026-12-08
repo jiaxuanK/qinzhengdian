@@ -913,6 +913,8 @@ body[data-ambient="night"] .favor-screen::before{opacity:.09;filter:grayscale(.7
   background:var(--paper);border:1px solid var(--line);border-radius:8px}
 .ci-add input:focus{outline:none;border-color:var(--daiqing)}
 .chip.sm{font-size:11.5px;padding:4px 11px}
+/* 12-08 遗诏未解锁：置灰不可点 */
+.chip-locked,.chip[disabled]{opacity:.45;cursor:not-allowed;filter:grayscale(.5)}
 
 /* ---------- 热力图 ---------- */
 .hm-wrap{margin-top:4px}

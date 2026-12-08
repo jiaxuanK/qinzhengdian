@@ -33,13 +33,22 @@
       '<div class="card-head"><span class="card-title">遗诏</span>' +
       '<span class="card-note">' + (name ? '上代：' + UI.fmt.escape(name.name) : '传代时生效') + '</span></div>' +
       '<div class="btn-row">' + list.map(function(e){
-        return '<button class="chip sm' + (e.active ? ' active' : '') + '" data-edict="' + e.id +
-          '" title="' + UI.fmt.escape(e.text) + '">' + UI.fmt.escape(e.name) + '</button>';
+        var locked = e.unlocked === false;
+        return '<button class="chip sm' + (e.active ? ' active' : '') + (locked ? ' chip-locked' : '') +
+          '" data-edict="' + e.id + '"' + (locked ? ' disabled' : '') +
+          ' title="' + UI.fmt.escape(locked ? ('未解锁 · ' + e.needText + (e.progress ? '（' + e.progress + '）' : '')) : e.text) + '">' +
+          UI.fmt.escape(e.name) + (locked ? ' · 锁' : '') + '</button>';
       }).join('') + '</div>' +
       '<p class="page-foot" style="margin:6px 4px 0">' +
         (list.filter(function(e){ return e.active; }).map(function(e){ return UI.fmt.escape(e.text); })[0] ||
-         '选一条留给下一代；不选则按守成传位。') +
+         '按本周成就解锁；都不达标则守成传位。') +
       '</p>' +
+      (list.some(function(e){ return e.unlocked === false; })
+        ? '<p class="page-foot" style="margin:4px 4px 0;opacity:.8">未解锁：' +
+          list.filter(function(e){ return e.unlocked === false; }).map(function(e){
+            return UI.fmt.escape(e.name) + '（' + UI.fmt.escape(e.needText) + '）';
+          }).join('；') + '</p>'
+        : '') +
     '</section>';
   }
 

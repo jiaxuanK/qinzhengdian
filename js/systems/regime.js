@@ -10,12 +10,44 @@
   var C = QZD.config, R = C.REGIME || {};
   var RANKS = R.RANKS || [];
   /* 12-02 遗诏：本代选定，传代时自动生效。只给一次性开局资源与叙事钩子，
-     不改帝阶门槛（帝阶仍只看专注）。 */
+     不改帝阶门槛（帝阶仍只看专注）。
+     12-08 解锁制：干得好才配留诏——三条各设本周成就门槛，都不达标只能守成。
+     门槛用不同维度，让「干得好」体现在不同方面：
+       focusMin 本周专注分钟（本代累计，传代归零，故选择时校验）
+       goalsDone 本周三事完成件数
+       rank      当前帝阶 */
+  /* 12-08 加成随难度平缓递增（以金为 1 计：金1/国力4/声望24/勤政5）：
+     重农 中兴1000分→金600；息兵 拓疆2000分→国力300；兴学 霸主3800分→声望40+勤政120。
+     12-08 按 66h/周（周有效约3960分，一周可当霸主）重定标：
+     门槛按帝阶第3/4/5阶卡，分布一周第2/4/7天；奖励按"温和档"从0.2~0.6天提到0.7~1.7天收入，
+     折金价值 600/1200/1560，与难度 1000/2000/3800 匹配且不过度通胀（传代每周发生、资源不清零）。
+     不绑三事：三事每周最多3件且可为空（玩家未必设），绑"全清"会让空三事档永远解不了息兵。 */
   var EDICTS = [
-    { id:'nong', name:'重农', text:'劝课农桑 · 新代国库 +120', gain:{ jinQian:120 } },
-    { id:'xi',   name:'息兵', text:'与民休息 · 新代国力 +80',  gain:{ guoJin:80 } },
-    { id:'xue',  name:'兴学', text:'开馆讲学 · 新代声望 +40、勤政 +30', gain:{ shengWang:40, qinZheng:30 } }
+    { id:'nong', name:'重农', text:'劝课农桑 · 新代国库 +600', gain:{ jinQian:600 },
+      need:{ focusMin:1000 }, needText:'本周专注满 1000 分钟（中兴之主）' },
+    { id:'xi',   name:'息兵', text:'与民休息 · 新代国力 +300',  gain:{ guoJin:300 },
+      need:{ focusMin:2000 }, needText:'本周专注满 2000 分钟（拓疆之君）' },
+    { id:'xue',  name:'兴学', text:'开馆讲学 · 新代声望 +40、勤政 +120', gain:{ shengWang:40, qinZheng:120 },
+      need:{ focusMin:3800, rank:5 }, needText:'本周专注满 3800 分钟且晋至霸主' }
   ];
+
+  /* 本周成就快照（解锁判断与 UI 提示共用） */
+  function weekStats(){
+    var g = S(), goalsDone = 0;
+    try{
+      var gs = (QZD.plan && QZD.plan.goals) ? QZD.plan.goals() : [];
+      goalsDone = gs.filter(function(x){ return x && x.done; }).length;
+    }catch(e){}
+    return { focusMin: Math.round(g.focusMin || 0), goalsDone: goalsDone, rank: g.rank || 1 };
+  }
+  function edictUnlocked(e, st){
+    var need = (e && e.need) || {};
+    st = st || weekStats();
+    if(need.focusMin && st.focusMin < need.focusMin) return false;
+    if(need.goalsDone && st.goalsDone < need.goalsDone) return false;
+    if(need.rank && st.rank < need.rank) return false;
+    return true;
+  }
 
   function S(){
     var st = QZD.state;
@@ -145,15 +177,33 @@
 
   /* ---------- 12-02 遗诏传承 ---------- */
   function edicts(){
-    var g = S();
+    var g = S(), st = weekStats();
     return EDICTS.map(function(e){
-      return { id:e.id, name:e.name, text:e.text, active:g.pendingEdict === e.id };
+      var unlocked = edictUnlocked(e, st);
+      return {
+        id:e.id, name:e.name, text:e.text, active:g.pendingEdict === e.id,
+        unlocked: unlocked, needText: e.needText || '',
+        /* 进度文字：给 UI 显示差多少（只对未解锁的算） */
+        progress: unlocked ? '' : progressText(e, st)
+      };
     });
   }
+  function progressText(e, st){
+    var need = (e && e.need) || {}, parts = [];
+    if(need.focusMin) parts.push('专注 ' + st.focusMin + '/' + need.focusMin + ' 分');
+    if(need.goalsDone) parts.push('三事 ' + st.goalsDone + '/' + need.goalsDone + ' 件');
+    if(need.rank) parts.push('帝阶 ' + (rankDef(st.rank).name || '') );
+    return parts.join(' · ');
+  }
   function setEdict(id){
-    var g = S();
+    var g = S(), st = weekStats();
     for(var i=0;i<EDICTS.length;i++){
       if(EDICTS[i].id !== id) continue;
+      /* 12-08：未达成本周成就门槛不给选，避免"干好干坏都加" */
+      if(!edictUnlocked(EDICTS[i], st)){
+        return { ok:false, error:'尚未达成 · ' + (EDICTS[i].needText || '本周成就不足') +
+          (progressText(EDICTS[i], st) ? '（' + progressText(EDICTS[i], st) + '）' : '') };
+      }
       g.pendingEdict = id;
       QZD.stateIO.save();
       return { ok:true, edict:EDICTS[i] };
@@ -384,7 +434,7 @@
     onFall: onFall,
     resetForNewGen: resetForNewGen,
     checkGeneration: checkGeneration,
-    edicts: edicts, setEdict: setEdict,
+    edicts: edicts, setEdict: setEdict, weekStats: weekStats,
     weekKey: weekKey,
     epitaph: epitaph,
     chronicle: function(){ return (QZD.state.chronicle || []).slice(); },
