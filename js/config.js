@@ -10,6 +10,16 @@ QZD.config = {
   SCHEMA_VERSION: 1,
   SAVE_INTERVAL_MS: 5000,   // 主循环兜底存档间隔
 
+  /* 12-08 帝王四维双轨：储君血统初始(emperorBase) + 后天丹药(emperorCultivated)
+     有效值 = 两者之和，state.emperor 恒为有效值（UI/公式只读它，不感知拆分）。
+     传代只覆盖血统初始；丹药积累跨代保留，让后天修为能转成下一代起跑线。
+     唯一例外：无储君传代 = 血脉断绝，两条账一并归零。 */
+  EMPEROR: {
+    BASE_MAX: 9,            /* 储君映射档位上限（与 PRINCE.HEIR.TIERS 最高档一致） */
+    CULTIVATED_MAX: 20,     /* 后天丹药上限（原 10 提高一倍，单点收益相应减半） */
+    NING_PER_LEVEL: 0.007   /* 凝神每级专注产出 +0.7%（原 0.02→0.01）；满级29 ≈ +20%，与旧版10级×2%持平 */
+  },
+
   /* 网页快捷栏预置标签：只存标签+网址，点开交系统浏览器，不占游戏内存。
      用户可在游戏内增删改；hideUrl=true 表示只显标签不显网址。 */
   QUICK_LINKS: [
@@ -438,7 +448,7 @@ QZD.config = {
 
   /* ---------- M3 科举 ---------- */
   KEJU: {
-    COST_JIN: 400,        /* 开科一次耗金钱（11-19 收支平衡：原 120，周入提高后上调） */
+    COST_JIN: 320,        /* 开科一次耗金钱（12-08 按66h周入6336，×0.8 让一周能多办点事） */
     CANDIDATES: 3,        /* 榜下人数，钦点其一 */
     ATTR_MIN: 30,         /* 三维随机下限 */
     ATTR_MAX: 90,         /* 三维随机上限 */
@@ -562,7 +572,7 @@ QZD.config = {
 
   /* ---------- M4 选秀 ---------- */
   XUANXIU: {
-    COST_JIN: 400,        /* 选秀一次耗金钱（11-19 收支平衡：原 120） */
+    COST_JIN: 320,        /* 选秀一次耗金钱（12-08 ×0.8） */
     CANDIDATES: 3,        /* 待选秀女数，选其一入宫 */
     ATTR_MIN: 30,         /* 容貌 / 体质 / 才情下限 */
     ATTR_MAX: 120,        /* 三维随机上限（妃嫔属性上限提升至 120） */
@@ -586,23 +596,23 @@ QZD.config = {
      target: consort(妃嫔) | minister(臣子) | self(帝王)
      attr:   妃嫔 yan/ti/cai/dote/favor；臣子 war/gov/lit；帝王 ningShen/yuLue/mingDe/renXin */
   ITEMS: [
-    { id:'yan_dan',  name:'驻颜丹',   tag:'丹', price:220, target:'consort',  attr:'yan',      amount:3,  desc:'妃嫔 容貌 +3（上限 120）' },
-    { id:'ti_dan',   name:'固本丹',   tag:'丹', price:220, target:'consort',  attr:'ti',       amount:3,  desc:'妃嫔 体质 +3（上限 120）' },
-    { id:'cai_dan',  name:'慧心丹',   tag:'丹', price:220, target:'consort',  attr:'cai',      amount:3,  desc:'妃嫔 才情 +3（上限 120）' },
-    { id:'yuzan',    name:'羊脂玉簪', tag:'宝', price:360, target:'consort',  attr:'favor',    amount:10, desc:'妃嫔 喜爱 +10（上限随位分）' },
-    { id:'yezhu',    name:'夜明珠',   tag:'宝', price:480, target:'consort',  attr:'dote',     amount:12, desc:'妃嫔 宠爱 +12（上限随位分）' },
-    { id:'ning_dan', name:'凝神丹',   tag:'御', price:600, target:'self',     attr:'ningShen', amount:1,  desc:'帝王 凝神 +1（上限 10）' },
-    { id:'yu_dan',   name:'御略丹',   tag:'御', price:600, target:'self',     attr:'yuLue',    amount:1,  desc:'帝王 御略 +1（上限 10）' },
-    { id:'ming_dan', name:'明德丹',   tag:'御', price:600, target:'self',     attr:'mingDe',   amount:1,  desc:'帝王 明德 +1（上限 10）' },
-    { id:'ren_dan',  name:'仁心丹',   tag:'御', price:600, target:'self',     attr:'renXin',   amount:1,  desc:'帝王 仁心 +1（上限 10）' },
-    { id:'war_dan',  name:'兵略丹',   tag:'臣', price:320, target:'minister', attr:'war',      amount:3,  desc:'臣子 用兵 +3（上限 120）' },
-    { id:'gov_dan',  name:'治国丹',   tag:'臣', price:320, target:'minister', attr:'gov',      amount:3,  desc:'臣子 理政 +3（上限 120）' },
-    { id:'lit_dan',  name:'文华丹',   tag:'臣', price:320, target:'minister', attr:'lit',      amount:3,  desc:'臣子 文采 +3（上限 120）' }
+    { id:'yan_dan',  name:'驻颜丹',   tag:'丹', price:176, target:'consort',  attr:'yan',      amount:3,  desc:'妃嫔 容貌 +3（上限 120）' },
+    { id:'ti_dan',   name:'固本丹',   tag:'丹', price:176, target:'consort',  attr:'ti',       amount:3,  desc:'妃嫔 体质 +3（上限 120）' },
+    { id:'cai_dan',  name:'慧心丹',   tag:'丹', price:176, target:'consort',  attr:'cai',      amount:3,  desc:'妃嫔 才情 +3（上限 120）' },
+    { id:'yuzan',    name:'羊脂玉簪', tag:'宝', price:288, target:'consort',  attr:'favor',    amount:10, desc:'妃嫔 喜爱 +10（上限随位分）' },
+    { id:'yezhu',    name:'夜明珠',   tag:'宝', price:384, target:'consort',  attr:'dote',     amount:12, desc:'妃嫔 宠爱 +12（上限随位分）' },
+    { id:'ning_dan', name:'凝神丹',   tag:'御', price:480, target:'self',     attr:'ningShen', amount:1,  desc:'帝王 凝神 +1（后天上限 20）' },
+    { id:'yu_dan',   name:'御略丹',   tag:'御', price:480, target:'self',     attr:'yuLue',    amount:1,  desc:'帝王 御略 +1（后天上限 20）' },
+    { id:'ming_dan', name:'明德丹',   tag:'御', price:480, target:'self',     attr:'mingDe',   amount:1,  desc:'帝王 明德 +1（后天上限 20）' },
+    { id:'ren_dan',  name:'仁心丹',   tag:'御', price:480, target:'self',     attr:'renXin',   amount:1,  desc:'帝王 仁心 +1（后天上限 20）' },
+    { id:'war_dan',  name:'兵略丹',   tag:'臣', price:256, target:'minister', attr:'war',      amount:3,  desc:'臣子 用兵 +3（上限 120）' },
+    { id:'gov_dan',  name:'治国丹',   tag:'臣', price:256, target:'minister', attr:'gov',      amount:3,  desc:'臣子 理政 +3（上限 120）' },
+    { id:'lit_dan',  name:'文华丹',   tag:'臣', price:256, target:'minister', attr:'lit',      amount:3,  desc:'臣子 文采 +3（上限 120）' }
   ],
   /* 12-06 M7 还魂丹：特殊物品，不占珍宝阁12格（那是加属性丹药的地图），单独一块渲染。
      只对忠烈祠殒身名臣用，走 treasury.revive()，不走 apply()。 */
   SPECIAL: [
-    { id:'huansheng_dan', name:'还魂丹', price:1200, target:'hall',
+    { id:'huansheng_dan', name:'还魂丹', price:960, target:'hall',
       desc:'令忠烈祠一位殒身名臣复起回朝（属性折半保留，每人只可复活一次）' }
   ],
 
@@ -722,7 +732,7 @@ QZD.config = {
 
   /* ---------- 选秀抽卡：单抽 / 十连 ---------- */
   GACHA: {
-    PULL_COST: 400,        /* 单抽价格（11-19 收支平衡：原 120，十连 9 折＝3600） */
+    PULL_COST: 320,        /* 单抽价格（12-08 ×0.8，十连 9 折＝2880） */
     TEN_DISCOUNT: 0.9,     /* 十连 = 单抽 ×10 ×0.9（9 折） */
     P_RARE: 0.06,          /* 绝色概率（取稀世立绘，三维 90–120） */
     P_UNCOMMON: 0.28,      /* 稀有概率 */
@@ -732,7 +742,7 @@ QZD.config = {
 
   /* ---------- 稀世选秀（assets/images 下每个文件夹 = 一位稀有妃子） ---------- */
   RARE: {
-    COST_JIN: 1200,          /* 迎一位稀有妃子入宫（11-19 收支平衡：原 800） */
+    COST_JIN: 960,          /* 迎一位稀有妃子入宫（12-08 ×0.8） */
     ATTR_MIN: 90,            /* 三维下限（远高于普通秀女） */
     ATTR_MAX: 120,
     FAVOR_MIN: 25,           /* 初始喜爱度更高 */
@@ -743,7 +753,9 @@ QZD.config = {
   HAREM: {
     SUMMON_COST_QIN: 60,     /* 每次召幸耗勤政值（受位份减免）；12-08 按 66h/周(周产3168)重标，原20太低 */
     CONCEPTION_CAP: 0.35,    /* 受孕率上限（原 0.65，再度下调，降低整体受孕） */
-    RENXIN_PER_LEVEL: 0.005, /* 仁心每级 +0.5% 受孕率（原 0.8%，再降） */
+    /* 12-08 四维上限提到 29 后统一缩放：0.17%×29 ≈ +4.9%，与旧版满级10×0.5%=+5% 持平。
+       原 0.5%/级在满级时给 +14.5%，会把受孕率顶到 35% 上限而失去区分度。 */
+    RENXIN_PER_LEVEL: 0.0017,
     TI_BASE: 0.30,           /* 体质系数：体质百分比 × 此值为基础受孕率（原 0.75） */
     /* 孕期 10 小时（原 30 分钟）。分早/中/晚三段，探视可影响皇子先天。
        同时把「动辄有孕」的节奏降下来：10h 内不会重复受孕，体感更稳。 */
@@ -2966,6 +2978,9 @@ QZD.config = {
   PRINCE: {
     ATTR_MIN: 30,
     ATTR_MAX: 120,           /* 皇子三维上限（与妃嫔一致提升至 120） */
+    /* 12-08 帝王每级对皇子属性的贡献：原 10 → 5 → 3.5，随四维上限统一缩放。
+       3.5×29 + 母妃85 → 皇子约 93，与旧版满级10×10 的 92.5 持平；不再顶格、母妃仍占约三成。 */
+    ATTR_PER_EMPEROR: 3.5,
     VARIANCE: 10,            /* 皇子的随机浮动 ±10 */
     TRAIN_COST: 80,          /* 培养一次基础耗费（原 120，培养是长期投入，调低） */
     TRAIN_STEP: 40,          /* 每培养一次成本递增（原 80） */
@@ -2975,6 +2990,19 @@ QZD.config = {
                                   设 false 回到纯随机 */
     MINISTER_COST_SW: 30,    /* 皇子入朝为臣耗声望 */
     RETIRE_REFUND_RATIO: 0.5,/* 致仕返还：累计培养投入的五成（向下取整） */
+    /* 12-08 储君即位：手动立储，传代时储君资质映射为帝王四维。
+       档位映射（皇子三维 0~120 → 帝王四维 0~10，按档跳跃、好理解）：
+       <40→1、40~70→3、70~100→6、>100→9。仁心取储君三维均值同表映射。 */
+    HEIR: {
+      ASCEND_MIN_AGE: 'adult',  /* 只能立成年皇子为储君 */
+      TIERS: [
+        { max:40,  value:1 },
+        { max:70,  value:3 },
+        { max:100, value:6 },
+        { max:Infinity, value:9 }
+      ],
+      MAP: { war:'yuLue', gov:'mingDe', lit:'ningShen' }  /* 三维→四维；仁心另按均值 */
+    },
     /* 出生后按真实时间成长：三段共 24h（6h 襁褓 / 8h 孩童 / 10h 少年），
        成年之前不可培养、不可入朝；每段可教养一次，花金钱换一项先天。 */
     GROWTH: [

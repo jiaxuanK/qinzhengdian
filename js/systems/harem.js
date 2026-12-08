@@ -368,6 +368,58 @@
     return { ok: true, minister: m, cost: cost };
   }
 
+  /* ========== 12-08 储君即位 ==========
+     手动立储：从成年皇子中选一位；传代时储君三维按档位映射为帝王四维。 */
+  function tierValue(v){
+    var tiers = (QZD.config.PRINCE.HEIR && QZD.config.PRINCE.HEIR.TIERS) || [];
+    v = Math.max(0, Number(v) || 0);
+    for(var i=0;i<tiers.length;i++){
+      if(v < (tiers[i].max || 0)) return tiers[i].value;
+    }
+    return tiers.length ? tiers[tiers.length-1].value : 0;
+  }
+  function heir(){
+    var g = (QZD.regime && QZD.regime.S) ? QZD.regime.S() : (QZD.state.regime || {});
+    if(!g || !g.heirId) return null;
+    return findById(activePrinces(), g.heirId);
+  }
+  function setHeir(id){
+    var g = (QZD.regime && QZD.regime.S) ? QZD.regime.S() : (QZD.state.regime || {});
+    if(!id){ g.heirId = ''; QZD.stateIO.save(); return { ok:true, cleared:true }; }
+    var p = findById(activePrinces(), id);
+    if(!p) return { ok:false, error:'皇子不存在' };
+    var gr = princeGrowth(p, Date.now());
+    if(gr.key !== 'adult') return { ok:false, error:'皇子尚在' + gr.name + '，成年后方可立储' };
+    g.heirId = id;
+    QZD.stateIO.save();
+    return { ok:true, prince:p };
+  }
+  /* 储君即位：只覆盖「血统初始」账，后天丹药账跨代保留。
+     有效值 = 血统 + 丹药；无储君 = 血脉断绝，两账一并归零。 */
+  function ascendHeir(){
+    var g = (QZD.regime && QZD.regime.S) ? QZD.regime.S() : (QZD.state.regime || {});
+    var zero = { ningShen:0, yuLue:0, mingDe:0, renXin:0 };
+    var B = QZD.state.emperorBase || (QZD.state.emperorBase = Object.assign({}, zero));
+    var C = QZD.state.emperorCultivated || (QZD.state.emperorCultivated = Object.assign({}, zero));
+    var p = heir();
+    if(!p){
+      ['ningShen','yuLue','mingDe','renXin'].forEach(function(k){ B[k] = 0; C[k] = 0; });
+      return { ok:false, reason:'无储君 · 四维归零',
+               emperor:QZD.formulas.syncEmperor() };
+    }
+    var H = QZD.config.PRINCE.HEIR || {};
+    var map = H.MAP || {};
+    B[map.war || 'yuLue']   = tierValue(p.war);
+    B[map.gov || 'mingDe']  = tierValue(p.gov);
+    B[map.lit || 'ningShen']= tierValue(p.lit);
+    /* 仁心取三维均值同表映射 */
+    B.renXin = tierValue(((p.war||0)+(p.gov||0)+(p.lit||0))/3);
+    var idx = princes().indexOf(p);
+    if(idx >= 0) princes().splice(idx, 1);
+    g.heirId = '';
+    return { ok:true, prince:p, emperor:QZD.formulas.syncEmperor() };
+  }
+
   /* 致仕：标记 retired，不真删；按累计培养投入返还五成。
      防刷：只返还「本次新增投入」——eligible = 投入×比例，扣掉已返还 retireRefunded；
      复起后再培养，投入变多，下次致仕才补差额，反复致仕/复起无法凭空生钱。 */
@@ -1220,6 +1272,7 @@
     settlePrinceGrowth: settlePrinceGrowth,
     educatePrince: educatePrince,
     princeToMinister: princeToMinister,
+    heir: heir, setHeir: setHeir, ascendHeir: ascendHeir,
     retirePrince: retirePrince,
     restorePrince: restorePrince,
     /* 稀世妃嫔 / 姿态切换 */

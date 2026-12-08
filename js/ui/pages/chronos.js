@@ -654,6 +654,7 @@
      读 state.emperorGrowth（ts/key/v）与 emperor 当前值；旧档无轨迹时显示当前四维。 */
   function emperorGrowthChart(){
     var e = QZD.state.emperor || {};
+    var max = (QZD.formulas && QZD.formulas.emperorMax) ? QZD.formulas.emperorMax() : 29;
     var dims = (QZD.config && QZD.config.DIMENSIONS) || [
       { key:'ningShen', name:'凝神' }, { key:'yuLue', name:'御略' },
       { key:'mingDe', name:'明德' }, { key:'renXin', name:'仁心' }
@@ -664,8 +665,8 @@
       var bars = dims.map(function(d,i){
         var v = e[d.key] || 0;
         return '<div class="eg-bar-row"><span>'+d.name+'</span>'+
-          '<div class="eg-bar"><i style="width:'+(v*10)+'%;background:'+colors[i]+'"></i></div>'+
-          '<b>'+v+' / 10</b></div>';
+          '<div class="eg-bar"><i style="width:'+(v/max*100)+'%;background:'+colors[i]+'"></i></div>'+
+          '<b>'+v+' / '+max+'</b></div>';
       }).join('');
       return '<div class="eg-wrap">'+bars+'</div>'+
         '<p class="page-foot" style="margin-top:8px">还没有成长记录。服下凝神 / 御略 / 明德 / 仁心丹后，'+
@@ -678,8 +679,8 @@
     if(samples[samples.length-1] !== growth[growth.length-1]) samples.push(growth[growth.length-1]);
     var W = 640, L = 34, R = 14, T = 18, B = 42, cw = (W-L-R)/Math.max(1,samples.length-1), chartH = 150;
     var grid = '';
-    [0, 2.5, 5, 7.5, 10].forEach(function(v){
-      var y = T + chartH * (1 - v/10);
+    [0, max/4, max/2, max*3/4, max].forEach(function(v){
+      var y = T + chartH * (1 - v/max);
       grid += '<line x1="'+L+'" y1="'+y+'" x2="'+(W-R)+'" y2="'+y+'" stroke="var(--viz-grid)" stroke-width="1"/>' +
         '<text x="'+(L-8)+'" y="'+(y+4)+'" text-anchor="end" font-size="10" fill="var(--ink2)">'+v+'</text>';
     });
@@ -689,7 +690,7 @@
       pts.push({ x:L, y:T+chartH });
       samples.forEach(function(g, gi){
         if(g.key === d.key) cur = Number(g.v) || 0;
-        var x = L + cw*gi, y = T + chartH * (1 - cur/10), py = pts[pts.length-1].y;
+        var x = L + cw*gi, y = T + chartH * (1 - cur/max), py = pts[pts.length-1].y;
         pts.push({ x:x, y:py });
         pts.push({ x:x, y:y });
       });
@@ -697,7 +698,7 @@
         return (i?'L':'M')+p.x.toFixed(1)+' '+p.y.toFixed(1);
       }).join(' ')+'" fill="none" stroke="'+colors[di]+'" stroke-width="2"/>';
       legend += '<div class="eg-legend-item"><i style="background:'+colors[di]+'"></i>'+
-        '<span>'+d.name+'</span><b>'+(e[d.key]||0)+' / 10</b></div>';
+        '<span>'+d.name+'</span><b>'+(e[d.key]||0)+' / '+max+'</b></div>';
     });
     var first = samples[0], last = samples[samples.length-1];
     var xlabels = '<text x="'+L+'" y="'+(T+chartH+18)+'" font-size="10" fill="var(--ink2)">'+

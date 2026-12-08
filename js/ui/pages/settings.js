@@ -521,10 +521,14 @@
       UI.onStateChanged();
       UI.toast('已＋全套资源（测试）');
     }else if(act === 'debug-dims'){
-      var e4 = QZD.state.emperor;
+      /* 走后天账，避免下次 syncEmperor 把调试加值冲掉 */
+      var dcap = (QZD.config.EMPEROR && QZD.config.EMPEROR.CULTIVATED_MAX) || 20;
+      var dc = QZD.state.emperorCultivated ||
+        (QZD.state.emperorCultivated = { ningShen:0, yuLue:0, mingDe:0, renXin:0 });
       ['ningShen','yuLue','mingDe','renXin'].forEach(function(k){
-        e4[k] = Math.max(0, Math.min(10, (e4[k] || 0) + 3));
+        dc[k] = Math.max(0, Math.min(dcap, (dc[k] || 0) + 3));
       });
+      if(QZD.formulas && QZD.formulas.syncEmperor) QZD.formulas.syncEmperor();
       QZD.stateIO.save();
       UI.onStateChanged();
       UI.toast('已＋全套四维（测试）');

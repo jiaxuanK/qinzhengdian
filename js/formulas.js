@@ -13,6 +13,28 @@
   }
 
   QZD.formulas = {
+    /* 12-08 帝王四维有效值 = 储君血统初始 + 后天丹药。
+       state.emperor 是这个和的镜像（UI 只读它），两条账分开存、这里统一取。 */
+    emperorEffective: function(key){
+      var s = QZD.state || {};
+      var b = (s.emperorBase || {})[key] || 0;
+      var c = (s.emperorCultivated || {})[key] || 0;
+      return b + c;
+    },
+    /* 写入两条账之后调用，把 state.emperor 刷成有效值（唯一写入口）。 */
+    syncEmperor: function(){
+      var s = QZD.state, E = s.emperor || (s.emperor = {});
+      ['ningShen','yuLue','mingDe','renXin'].forEach(function(k){
+        E[k] = QZD.formulas.emperorEffective(k);
+      });
+      return E;
+    },
+    /* 四维有效值上限（血统 9 + 后天 20），给图表刻度与显示用 */
+    emperorMax: function(){
+      var E = QZD.config.EMPEROR || {};
+      return (E.BASE_MAX || 9) + (E.CULTIVATED_MAX || 20);
+    },
+
     /* S2 情感浓度：喜爱 / 宠爱 / 里程碑 / 重逢 合成 0~100，四档。
        只驱动文风与相处方式解锁，不影响任何资源产出。 */
     intimacyOf: function(c){
@@ -32,9 +54,12 @@
       return { score: score, index: idx, key: t.key, name: t.name, label: t.label || '' };
     },
 
-    /* 专注产出倍率：凝神每级 +2%（原 3%），作用于全部三资源 */
+    /* 专注产出倍率：凝神每级 +0.7%（原 2%→1%→0.7%）。
+       四维上限提到 29（血统9+后天20），0.7%×29 ≈ +20%，与旧版 10 级×2% 持平不膨胀。 */
     focusRate: function(){
-      return 1 + 0.02 * (QZD.state.emperor.ningShen || 0);
+      var E = QZD.config.EMPEROR || {};
+      var per = (typeof E.NING_PER_LEVEL === 'number') ? E.NING_PER_LEVEL : 0.007;
+      return 1 + per * QZD.formulas.emperorEffective('ningShen');
     },
 
     /* 每分钟产出（含凝神加成） */
@@ -123,17 +148,22 @@
 
     /* ---------- M4 后宫 ---------- */
 
-    /* 受孕率 = 体质 ×0.75 + 仁心每级 1.2%，封顶 65% */
+    /* 受孕率 = 体质系数 + 仁心（血统+后天有效值）×0.17%/级，封顶由 HAREM 配置。
+       12-08 统一缩放：满级29 ≈ +4.9%，与旧版满级10×0.5%=+5% 持平。 */
     conceptionRate: function(ti){
       var H = QZD.config.HAREM;
-      var rate = (ti || 0) / 100 * H.TI_BASE + (QZD.state.emperor.renXin || 0) * H.RENXIN_PER_LEVEL;
+      var rate = (ti || 0) / 100 * H.TI_BASE +
+        QZD.formulas.emperorEffective('renXin') * H.RENXIN_PER_LEVEL;
       return Math.min(H.CONCEPTION_CAP, Math.max(0, rate));
     },
 
-    /* 皇子属性：帝父对应维度（0–10）×10 与生母属性取均值，再浮动 ±10 */
+    /* 皇子属性：帝父对应维度（有效值 0–29）×系数 与生母属性取均值，再浮动 ±10。
+       12-08 系数 10→5→3.5：统一缩放后满级皇子约 93，与旧版满级10的92.5持平；
+       不顶格、母妃仍占约三成权重，与凝神/仁心的每级收益口径一致。 */
     princeAttr: function(emperorLevel, motherStat){
       var P = QZD.config.PRINCE;
-      var base = ((emperorLevel || 0) * 10 + (motherStat || 0)) / 2;
+      var per = (typeof P.ATTR_PER_EMPEROR === 'number') ? P.ATTR_PER_EMPEROR : 10;
+      var base = ((emperorLevel || 0) * per + (motherStat || 0)) / 2;
       var roll = base + (Math.random() * 2 - 1) * P.VARIANCE;
       return Math.max(P.ATTR_MIN, Math.min(P.ATTR_MAX, Math.round(roll)));
     },

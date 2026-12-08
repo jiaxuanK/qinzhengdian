@@ -67,6 +67,7 @@
     if(typeof g.generationStart !== 'string' || !g.generationStart) g.generationStart = QZD.stateIO.todayStr();
     if(typeof g.pendingEdict !== 'string') g.pendingEdict = '';
     if(typeof g.lastEdict !== 'string') g.lastEdict = '';
+    if(typeof g.heirId !== 'string') g.heirId = '';   /* 12-08 储君：立储的皇子 id */
     return g;
   }
 
@@ -252,6 +253,18 @@
     g.restoreCount = 0;
     g.weekKey = weekKey();
     g.generationStart = QZD.stateIO.todayStr();
+
+    /* 2.05 储君即位（12-08）：储君三维按档位映射为帝王四维；无储君则四维归零。
+       放在营造 handDown 之前——新帝资质先定，营造祖制随后照常折算。 */
+    var asc = (QZD.harem && QZD.harem.ascendHeir) ? QZD.harem.ascendHeir() : null;
+    info.ascended = asc ? (asc.ok ? asc.prince.name : '无储君') : '';
+    if(asc){
+      try { QZD.stateIO.pushLog('regime', asc.ok
+        ? ('储君「' + asc.prince.name + '」即位 · 凝神' + asc.emperor.ningShen +
+           ' 御略' + asc.emperor.yuLue + ' 明德' + asc.emperor.mingDe +
+           ' 仁心' + asc.emperor.renXin)
+        : '无储君 · 新帝四维归零'); } catch(e){}
+    }
 
     /* 2.1 代际分卷（12-06）：当前卷+1（最多3卷循环），旧卷城留版图继续纳贡；
        营造按本代总等级折算祖制点后从0重升（祖制×2=本代上限降2，总收益不膨胀）。 */

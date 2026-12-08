@@ -50,6 +50,10 @@
         realmName: '勤'
       },
       emperor: { ningShen: 0, yuLue: 0, mingDe: 0, renXin: 0 },
+      /* 12-08 四维双轨：emperor 恒为有效值(=base+cultivated)，UI/公式只读它；
+         base 由储君即位覆盖，cultivated 是丹药积累、传代保留（无储君则一并归零）。 */
+      emperorBase: { ningShen: 0, yuLue: 0, mingDe: 0, renXin: 0 },
+      emperorCultivated: { ningShen: 0, yuLue: 0, mingDe: 0, renXin: 0 },
       /* 帝王四维成长日志：每次丹药真正生效记一点 { ts, key, v }，上限 200 条；旧档不追溯 */
       emperorGrowth: [],
       /* 御极纪：帝王自己的事件剧情，每条线每代只演一次；传代后重置可再演 */
@@ -231,6 +235,32 @@
 
     if(!Array.isArray(obj.emperorGrowth)) obj.emperorGrowth = [];
     if(obj.emperorGrowth.length > 200) obj.emperorGrowth = obj.emperorGrowth.slice(-200);
+
+    /* 12-08 帝王四维双轨：旧档只有混合值 emperor，整体视为「后天丹药积累」迁入，
+       血统初始归零——既不丢玩家已有进度，也不会被下次储君即位清掉。
+       幂等：只在 cultivated 缺失时迁移一次；此后每次 normalize 都重算有效值，
+       即便存档被外部改过也能自愈。 */
+    var EKEYS = ['ningShen','yuLue','mingDe','renXin'];
+    if(!obj.emperor || typeof obj.emperor !== 'object' || Array.isArray(obj.emperor)){
+      obj.emperor = { ningShen:0, yuLue:0, mingDe:0, renXin:0 };
+    }
+    if(!obj.emperorCultivated || typeof obj.emperorCultivated !== 'object' || Array.isArray(obj.emperorCultivated)){
+      obj.emperorCultivated = {};
+      EKEYS.forEach(function(k){
+        obj.emperorCultivated[k] = Math.max(0, Number(obj.emperor[k]) || 0);
+      });
+    }
+    if(!obj.emperorBase || typeof obj.emperorBase !== 'object' || Array.isArray(obj.emperorBase)){
+      obj.emperorBase = { ningShen:0, yuLue:0, mingDe:0, renXin:0 };
+    }
+    var ECAP = (CFG.EMPEROR && CFG.EMPEROR.CULTIVATED_MAX) || 20;
+    EKEYS.forEach(function(k){
+      var b = Math.max(0, Number(obj.emperorBase[k]) || 0);
+      var c = Math.max(0, Number(obj.emperorCultivated[k]) || 0);
+      obj.emperorBase[k] = b;
+      obj.emperorCultivated[k] = Math.min(ECAP, c);
+      obj.emperor[k] = b + obj.emperorCultivated[k];
+    });
 
     if(!Array.isArray(obj.cities)) obj.cities = [];
     if(!Array.isArray(obj.territories)) obj.territories = [];

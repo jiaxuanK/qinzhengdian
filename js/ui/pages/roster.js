@@ -1213,6 +1213,12 @@
     /* 致仕按钮：醒目的独立入口，资质不合意时一眼能找到 */
     var retireBtn = '<button class="btn danger sm" data-prince-retire="' + p.id +
       '" title="致仕归宗（按培养金返还，可复起）">致仕</button>';
+    /* 12-08 立储：仅成年皇子可立；已立储者显示"储君"标记 */
+    var isHeir = QZD.regime && QZD.regime.S && QZD.regime.S().heirId === p.id;
+    var heirBtn = !adult ? '' :
+      '<button class="btn ' + (isHeir ? 'primary' : 'ghost') + ' sm" data-set-heir="' + p.id + '"' +
+      (isHeir ? ' title="已立为储君，传代时即位"' : '') + '>' +
+      (isHeir ? '储君 ✓' : '立储') + '</button>';
     var growLine = '<div class="preg-line prince-growth">' +
       '<div class="bar"><i style="width:' + g.pct + '%"></i></div>' +
       '<span>' + g.name +
@@ -1225,7 +1231,8 @@
       '<div class="portrait-wrap">' + QZD.portrait.svg(p.id, p.name, { kind: 'prince' }) + '</div>' +
       '<div class="talent-main">' +
         '<div class="talent-name">' + UI.fmt.escape(p.name) +
-          ' <span class="badge ok">' + princeTitle(p.seq) + '</span></div>' +
+          ' <span class="badge ok">' + princeTitle(p.seq) + '</span>' +
+          (isHeir ? ' <span class="badge rank">储君</span>' : '') + '</div>' +
         '<div class="attr-row">' +
           attrItem('用兵', p.war, 'war') +
           attrItem('理政', p.gov, 'gov') +
@@ -1236,7 +1243,7 @@
         growLine +
       '</div>' +
       '<div class="talent-action prince-actions">' +
-        eduBtn + trainBtn + minBtn + retireBtn + '</div>' +
+        eduBtn + trainBtn + heirBtn + minBtn + retireBtn + '</div>' +
     '</div>';
   }
 
@@ -2059,6 +2066,25 @@
       UI.toast('教养「' + ep.prince.name + '」· ' + ep.stage + ' · ' +
         ep.attrName + ' +' + ep.gain + '（耗金 ' + ep.cost + '）');
       UI.onStateChanged();
+      return;
+    }
+
+    var heirBtn = e.target.closest('[data-set-heir]');
+    if(heirBtn){
+      if(heirBtn.disabled) return;
+      var hid = heirBtn.getAttribute('data-set-heir');
+      var cur = QZD.harem.heir && QZD.harem.heir();
+      if(cur && cur.id === hid){
+        UI.confirm('<p>取消「' + UI.fmt.escape(cur.name) + '」的储君身份？</p>',
+          function(){ var r = QZD.harem.setHeir(''); UI.toast(r.ok ? '已取消储君' : (r.error||'')); UI.onStateChanged(); },
+          { title:'取消立储', okText:'取消' });
+        return;
+      }
+      UI.confirm('<p>立此皇子为储君，传代时由其即位，资质映射为帝王四维。</p>' +
+        '<p class="card-note">可随时改立；未立储则传代时新帝四维归零。</p>',
+        function(){ var r = QZD.harem.setHeir(hid); if(!r.ok){ UI.toast(r.error); return; }
+          UI.toast('已立「' + r.prince.name + '」为储君'); UI.onStateChanged(); },
+        { title:'立 储', okText:'立为储君' });
       return;
     }
 

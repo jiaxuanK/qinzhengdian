@@ -49,7 +49,8 @@
     var kind = kindOf(item.attr), out = [];
     if(kind === 'emperor'){
       out.push({ kind:'emperor', id:'', name:'朕（陛下）',
-        sub: labelOf(item) + ' ' + ((QZD.state.emperor || {})[item.attr] || 0) + ' / 10' });
+        sub: labelOf(item) + ' ' + ((QZD.state.emperor || {})[item.attr] || 0) +
+             ' / ' + QZD.formulas.emperorMax() });
     }else if(kind === 'consort'){
       QZD.harem.list().forEach(function(c){
         out.push({ kind:'consort', id:c.id, name:c.name,
@@ -102,10 +103,14 @@
     var kind = kindOf(item.attr);
 
     if(kind === 'emperor'){
-      var e = QZD.state.emperor;
-      before = e[item.attr] || 0;
-      e[item.attr] = clamp(before + amt, 0, 10);
-      after = e[item.attr];
+      /* 12-08 双轨：丹药只涨「后天账」，不碰储君血统账；有效值由 syncEmperor 统一刷新。 */
+      var C = QZD.state.emperorCultivated ||
+        (QZD.state.emperorCultivated = { ningShen:0, yuLue:0, mingDe:0, renXin:0 });
+      var cap = (CFG.EMPEROR && CFG.EMPEROR.CULTIVATED_MAX) || 20;
+      before = C[item.attr] || 0;
+      C[item.attr] = clamp(before + amt, 0, cap);
+      after = C[item.attr];
+      QZD.formulas.syncEmperor();
       /* 成长轨迹只记「真正涨了」的点：封顶无效不记，避免曲线原地打转。
          旧档首次服丹也从当前值起画，历史不追溯。 */
       if(after > before && Array.isArray(QZD.state.emperorGrowth)){
